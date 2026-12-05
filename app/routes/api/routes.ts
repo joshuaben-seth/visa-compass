@@ -64,6 +64,9 @@ export const apiRoutes = [
   route('admin/providers', 'routes/api/providers/controller.ts', {
     id: 'api-admin-providers',
   }),
+  route('admin/providers/runs/:runId?', 'routes/api/providers/controller.ts', {
+    id: 'api-admin-provider-runs',
+  }),
   route('admin/research/:operation', 'routes/api/research/controller.ts', {
     id: 'api-admin-research',
   }),

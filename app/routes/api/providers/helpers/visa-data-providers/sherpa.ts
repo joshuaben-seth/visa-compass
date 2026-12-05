@@ -1,3 +1,4 @@
+import { CatalogueError } from './catalogue-error.ts';
 import type { VisaRecord } from '@shared/domain.ts';
 import type { Env } from '@workers/env.ts';
 import { z } from 'zod';
@@ -95,20 +96,21 @@ export class Sherpa implements VisaCatalogueProvider {
   constructor(private env: Env) {}
   async page(input: FeedCursor): Promise<FeedPage> {
     const cursor = z.object({ url: z.string().optional() }).parse(input);
-    if (!this.env.SHERPA_API_KEY) throw new Error('Sherpa key missing');
+    if (!this.env.SHERPA_API_KEY)
+      throw new CatalogueError('Sherpa API key is missing (SHERPA_API_KEY).');
     const base = 'https://api.joinsherpa.io/v2/products';
     const url = new URL(
       cursor.url || base + '?status=ACTIVE&consolidateProducts=false',
     );
     if (url.origin !== 'https://api.joinsherpa.io' || url.pathname !== '/v2/products')
-      throw new Error('Unexpected product page URL');
+      throw new CatalogueError('Unexpected product page URL');
     const result = await get(url.href, { 'x-api-key': this.env.SHERPA_API_KEY });
     const next = result.links?.next ?? result.next ?? result.pagination?.next;
     if (
       !next &&
       (result.has_more || result.meta?.has_more || result.pagination?.hasMore)
     )
-      throw new Error('Incomplete Sherpa product page');
+      throw new CatalogueError('Incomplete Sherpa product page');
     return {
       records: list(result, 'products').flatMap(sherpaRoutes),
       next: next ? { url: new URL(next, url).href } : null,

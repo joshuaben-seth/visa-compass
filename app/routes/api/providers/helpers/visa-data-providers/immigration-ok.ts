@@ -1,3 +1,4 @@
+import { CatalogueError } from './catalogue-error.ts';
 import type { Facts, VisaRecord } from '@shared/domain.ts';
 import type { Env } from '@workers/env.ts';
 import { z } from 'zod';
@@ -36,7 +37,7 @@ export function immigrationRoute(
     citizenship: 'Citizenship',
   };
   const category = categories[String(route.category ?? route.type).toLowerCase()];
-  if (!category) throw new Error('Unknown route category');
+  if (!category) throw new CatalogueError('Unknown route category');
   const documents = checklist.documents.map((item) => ({
     item,
     kind: 'document',
@@ -76,7 +77,7 @@ export function immigrationRoute(
     };
   });
   if (new Set(steps.map((s) => s.id)).size !== steps.length)
-    throw new Error('Duplicate checklist identifiers');
+    throw new CatalogueError('Duplicate checklist identifiers');
   const source = secureSource(
     (typeof route.source === 'object' ? route.source.url : route.source) ??
       route.sources?.[0]?.url ??
@@ -146,7 +147,10 @@ export class ImmigrationOK implements VisaCatalogueProvider {
   }
   async page(input: FeedCursor): Promise<FeedPage> {
     let cursor = immigrationCursorSchema.parse(input);
-    if (!this.env.IMMIGRATIONOK_API_KEY) throw new Error('ImmigrationOK key missing');
+    if (!this.env.IMMIGRATIONOK_API_KEY)
+      throw new CatalogueError(
+        'ImmigrationOK API key is missing (IMMIGRATIONOK_API_KEY).',
+      );
     if (!cursor.countries) {
       const meta = await this.read('/meta');
       const destinations =
@@ -156,7 +160,8 @@ export class ImmigrationOK implements VisaCatalogueProvider {
               .filter(Boolean)
           : null) ??
         list(meta.coverage ?? meta.data?.coverage ?? meta.data ?? meta, 'destinations');
-      if (!destinations.length) throw new Error('No licensed destinations supplied');
+      if (!destinations.length)
+        throw new CatalogueError('No licensed destinations supplied');
       cursor = {
         countries: [...new Set(destinations.map(code))],
         routes: [],
@@ -179,7 +184,7 @@ export class ImmigrationOK implements VisaCatalogueProvider {
         result.pagination?.next ||
         result.meta?.has_more
       )
-        throw new Error('Unrecognised ImmigrationOK pagination');
+        throw new CatalogueError('Unrecognised ImmigrationOK pagination');
     }
     const records = await Promise.all(
       (cursor.routes ?? []).splice(0, 8).map(async (route) => {

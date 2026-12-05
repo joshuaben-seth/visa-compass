@@ -227,6 +227,33 @@ test('provider settings validate frequencies and persist schedules through direc
     const page = await runtime.dispatchFetch(origin + '/admin/providers', { headers });
     assert.equal(page.status, 200);
     assert.match((await page.text()).replace(/<!--.*?-->/g, ''), /4 refreshes per day/);
+    const sync = await runtime.dispatchFetch(origin + '/api/admin/providers.data', {
+      method: 'POST',
+      headers,
+      body: JSON.stringify({ action: 'sync', id: 'sherpa' }),
+    });
+    assert.equal(sync.status, 200);
+    const queued = await db
+      .prepare("SELECT id, trigger FROM catalogue_runs WHERE provider='sherpa'")
+      .first<{ id: string; trigger: string }>();
+    assert.equal(queued?.trigger, 'manual');
+    const historyUrl = origin + '/api/admin/providers/runs';
+    assert.equal((await runtime.dispatchFetch(historyUrl)).status, 401);
+    const history = await runtime.dispatchFetch(historyUrl + '?provider=sherpa', {
+      headers,
+    });
+    assert.equal(history.status, 200);
+    assert.match(await history.text(), new RegExp(queued?.id ?? 'missing-run'));
+    const details = await runtime.dispatchFetch(
+      origin + '/admin/catalogue-runs/' + queued?.id,
+      { headers },
+    );
+    assert.equal(details.status, 200);
+    assert.match(await details.text(), /Sherpa.*catalogue run/);
+    assert.equal(
+      (await runtime.dispatchFetch(historyUrl + '/unknown-id', { headers })).status,
+      404,
+    );
   } finally {
     await runtime.dispose();
   }

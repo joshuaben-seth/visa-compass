@@ -40,6 +40,8 @@ export default [
     route('team', 'routes/admin/team/route.tsx'),
     route('billing', 'routes/admin/billing/route.tsx'),
     route('providers', 'routes/admin/providers/route.tsx'),
+    route('catalogue-runs', 'routes/admin/catalogue-runs/route.tsx'),
+    route('catalogue-runs/:runId', 'routes/admin/catalogue-runs/$runId/route.tsx'),
     route('research', 'routes/admin/research/route.tsx'),
     route('validation', 'routes/admin/validation/route.tsx'),
     route('support', 'routes/admin/support/route.tsx'),

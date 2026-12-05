@@ -1,3 +1,4 @@
+import { CatalogueError } from './catalogue-error.ts';
 import { z } from 'zod';
 import type { VisaRecord } from '@shared/domain.ts';
 import { code, secureSource } from './feed-utils.ts';
@@ -44,7 +45,7 @@ export function nomadTerminalRoutes(input: unknown): VisaRecord[] {
     .filter((programme) => programme.status === 'open')
     .map((programme) => {
       const source = secureSource(programme.officialSourceUrl);
-      if (!source) throw new Error('Missing official programme source');
+      if (!source) throw new CatalogueError('Missing official programme source');
       const details = [
         ['income', 'Income requirement', programme.minIncome],
         ['savings', 'Savings or proof of funds', programme.savingsAlternative],
@@ -123,7 +124,7 @@ export class NomadTerminal implements VisaCatalogueProvider {
       redirect: 'error',
       signal: AbortSignal.timeout(15000),
     });
-    if (!response.ok) throw new Error('Nomad Terminal returned ' + response.status);
+    if (!response.ok) throw CatalogueError.response(response.status);
     return { records: nomadTerminalRoutes(await response.json()), next: null };
   }
 }

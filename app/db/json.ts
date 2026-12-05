@@ -8,6 +8,7 @@ import { plans } from './schema.ts';
 export function jsonItems(value: SQLWrapper, path: string, aliasName = 'item') {
   return {
     source: sql`json_each(${value},${path}) AS ${sql.identifier(aliasName)}`,
+    key: sql<string>`${sql.identifier(aliasName)}.${sql.identifier('key')}`,
     value: sql<unknown>`${sql.identifier(aliasName)}.${sql.identifier('value')}`,
   };
 }

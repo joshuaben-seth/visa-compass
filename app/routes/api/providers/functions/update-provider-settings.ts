@@ -2,9 +2,10 @@ import { providerDefinitions } from '@shared/visa-providers.ts';
 import { billingMode } from '@/routes/api/billing/helpers/access.ts';
 import { minor } from '@/routes/api/billing/helpers/money.ts';
 import {
-  beginImports,
+  advanceImports,
   providerNames,
 } from '@/routes/api/providers/helpers/catalogue.ts';
+import { queueCatalogueImports } from '@/routes/api/providers/helpers/catalogue-history.ts';
 import { catalogueProviderIds } from '@/routes/api/providers/helpers/visa-data-providers/index.ts';
 import { Opaige } from '@/routes/api/providers/helpers/opaige.ts';
 import { providerSettingsPayload } from '@/routes/api/providers/helpers/payloads.ts';
@@ -17,7 +18,7 @@ import { HttpError, json } from '@/routes/api/shared/http.ts';
 import { endpoint, payload } from '@/routes/api/shared/index.ts';
 import { database } from '@db/client.ts';
 import * as schema from '@db/schema.ts';
-import { and, eq, lt, sql } from 'drizzle-orm';
+import { and, eq, inArray, lt, sql } from 'drizzle-orm';
 export const updateProviderSettings = endpoint(
   { admin: 'providers' },
   async ({ request, env, ctx }) => {
@@ -58,7 +59,7 @@ export const updateProviderSettings = endpoint(
         current.refreshCount !== v.refresh_count ||
         current.refreshPeriod !== v.refresh_period;
       const period = v.refresh_period === 'week' ? 604800000 : 86400000;
-      await database(db)
+      const settings = database(db)
         .update(schema.visaProviders)
         .set({
           enabled: Number(v.enabled),
@@ -71,14 +72,36 @@ export const updateProviderSettings = endpoint(
             : current.nextImportAt,
           runId: sql`CASE WHEN ${Number(v.enabled && !purposesChanged)} THEN ${schema.visaProviders.runId} ELSE NULL END`,
         })
-        .where(eq(schema.visaProviders.id, v.id))
-        .run();
+        .where(eq(schema.visaProviders.id, v.id));
+
+      if (!v.enabled || purposesChanged) {
+        const store = database(db);
+        const active = store
+          .select({ id: schema.visaProviders.runId })
+          .from(schema.visaProviders)
+          .where(eq(schema.visaProviders.id, v.id));
+        await store.batch([
+          store
+            .update(schema.catalogueRuns)
+            .set({
+              status: 'cancelled',
+              reason: v.enabled
+                ? 'Provider purposes changed.'
+                : 'Provider was disabled.',
+              finishedAt: Date.now(),
+              retryAt: null,
+            })
+            .where(inArray(schema.catalogueRuns.id, active)),
+          settings,
+        ]);
+      } else await settings.run();
       if (
         v.enabled &&
         (!current.enabled || purposesChanged) &&
         catalogueProviderIds.includes(v.id)
       ) {
-        ctx.waitUntil(beginImports(env, v.id));
+        await queueCatalogueImports(env, v.id, 'settings');
+        ctx.waitUntil(advanceImports(env));
       }
     } else if (v.action === 'recover_intake') {
       const o = await database(db)
@@ -138,9 +161,26 @@ export const updateProviderSettings = endpoint(
         .run();
       if (!changed.meta.changes)
         throw new HttpError(409, 'This order is already being checked.');
-    } else if (v.action === 'sync' && catalogueProviderIds.includes(v.id))
-      ctx.waitUntil(beginImports(env, v.id));
-    else if (v.action === 'default' && ['review', 'filing'].includes(v.service)) {
+    } else if (v.action === 'sync' && catalogueProviderIds.includes(v.id)) {
+      const [queued] = await queueCatalogueImports(env, v.id, 'manual');
+      const existing = queued
+        ? null
+        : await database(db)
+            .select({
+              enabled: schema.visaProviders.enabled,
+              runId: schema.visaProviders.runId,
+            })
+            .from(schema.visaProviders)
+            .where(eq(schema.visaProviders.id, v.id))
+            .get();
+      if (!queued && !existing?.enabled)
+        throw new HttpError(
+          409,
+          'Enable the provider before refreshing its catalogue.',
+        );
+      ctx.waitUntil(advanceImports(env));
+      return json({ saved: true, runId: queued?.id ?? existing?.runId });
+    } else if (v.action === 'default' && ['review', 'filing'].includes(v.service)) {
       rule(v.mode, v.markup, v.currency);
       minor('0', v.currency);
       await database(db)
@@ -186,7 +226,8 @@ export const updateProviderSettings = endpoint(
           set: { pathwayId: sql`excluded.pathway_id` },
         })
         .run();
-      ctx.waitUntil(beginImports(env, v.provider));
+      await queueCatalogueImports(env, v.provider, 'mapping');
+      ctx.waitUntil(advanceImports(env));
     } else if (v.action === 'offer' && ['review', 'filing'].includes(v.service)) {
       const pathway = await database(db)
         .select({
