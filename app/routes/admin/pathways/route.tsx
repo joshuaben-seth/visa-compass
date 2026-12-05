@@ -1,3 +1,4 @@
+import { LoadingRegion } from '@/components/loading-region.tsx';
 import { CountryPicker, countryName } from '@/components/countries.ts';
 import { Icon } from '@/components/icon.tsx';
 import { Button, Field, Input, JsonForm, Panel, Select } from '@/components/ui.tsx';
@@ -136,33 +137,41 @@ export default function Pathways() {
           />
         </Field>
       </div>
-      <div id="admin-results">
-        {!filtered.length ? (
-          <p>No matching pathways.</p>
-        ) : grouping === 'none' ? (
-          rows(filtered)
-        ) : (
-          [...groups]
-            .sort(([a], [b]) => a.localeCompare(b))
-            .map(([name, items]) => (
-              <details
-                key={grouping + ':' + name}
-                open={countries.length > 0 || Boolean(query) ? true : undefined}
-              >
-                <summary>
-                  <span>
-                    {grouping === 'country' ? countryName(items[0].country_code) : name}
-                  </span>
-                  <small>
-                    {items.length} {items.length === 1 ? 'pathway' : 'pathways'}
-                  </small>
-                  <Icon name="down" />
-                </summary>
-                {rows(items)}
-              </details>
-            ))
-        )}
-      </div>
+      <LoadingRegion
+        label="Updating pathways"
+        sources={[{ path: '/api/admin/pathways' }]}
+        variant="rows"
+      >
+        <div id="admin-results">
+          {!filtered.length ? (
+            <p>No matching pathways.</p>
+          ) : grouping === 'none' ? (
+            rows(filtered)
+          ) : (
+            [...groups]
+              .sort(([a], [b]) => a.localeCompare(b))
+              .map(([name, items]) => (
+                <details
+                  key={grouping + ':' + name}
+                  open={countries.length > 0 || Boolean(query) ? true : undefined}
+                >
+                  <summary>
+                    <span>
+                      {grouping === 'country'
+                        ? countryName(items[0].country_code)
+                        : name}
+                    </span>
+                    <small>
+                      {items.length} {items.length === 1 ? 'pathway' : 'pathways'}
+                    </small>
+                    <Icon name="down" />
+                  </summary>
+                  {rows(items)}
+                </details>
+              ))
+          )}
+        </div>
+      </LoadingRegion>
     </Panel>
   );
 }

@@ -1,3 +1,4 @@
+import { LoadingRegion } from '@/components/loading-region.tsx';
 import { CountryPicker } from '@/components/countries.ts';
 import { SidePanel } from '@/components/side-panel.tsx';
 import {
@@ -111,38 +112,48 @@ export function MatchesPanel({
           const group = matches.filter((match) => match.state === state);
           return (
             <SidePanel key={state} title={state + ' (' + group.length + ')'}>
-              {group.length ? (
-                group.map((match) => (
-                  <p key={match.id}>
-                    <Link to={'/pathway/' + match.id}>
-                      {match.country} · {match.title}
-                    </Link>
-                    <br />
-                    {match.conditions
-                      .map(
-                        (condition) =>
-                          condition.label +
-                          ' (' +
-                          ({ met: 'met', unknown: 'unconfirmed', unmet: 'unmet' }[
-                            condition.state
-                          ] ?? condition.state) +
-                          ')',
-                      )
-                      .join(', ')}
-                    {Object.entries(match.estimate?.totals || {}).length > 0 && (
-                      <>
-                        <br />
-                        Known fees for your party ·{' '}
-                        {Object.entries(match.estimate?.totals || {})
-                          .map(([currency, total]) => currency + ' ' + total)
-                          .join(', ')}
-                      </>
-                    )}
-                  </p>
-                ))
-              ) : (
-                <p>No pathways in this group.</p>
-              )}
+              <LoadingRegion
+                label="Updating pathway matches"
+                variant="rows"
+                sources={[
+                  { path: '/api/profile/matches' },
+                  { path: '/api/profile/passports' },
+                  { path: '/profile', method: 'POST' },
+                ]}
+              >
+                {group.length ? (
+                  group.map((match) => (
+                    <p key={match.id}>
+                      <Link to={'/pathway/' + match.id}>
+                        {match.country} · {match.title}
+                      </Link>
+                      <br />
+                      {match.conditions
+                        .map(
+                          (condition) =>
+                            condition.label +
+                            ' (' +
+                            ({ met: 'met', unknown: 'unconfirmed', unmet: 'unmet' }[
+                              condition.state
+                            ] ?? condition.state) +
+                            ')',
+                        )
+                        .join(', ')}
+                      {Object.entries(match.estimate?.totals || {}).length > 0 && (
+                        <>
+                          <br />
+                          Known fees for your party ·{' '}
+                          {Object.entries(match.estimate?.totals || {})
+                            .map(([currency, total]) => currency + ' ' + total)
+                            .join(', ')}
+                        </>
+                      )}
+                    </p>
+                  ))
+                ) : (
+                  <p>No pathways in this group.</p>
+                )}
+              </LoadingRegion>
             </SidePanel>
           );
         },

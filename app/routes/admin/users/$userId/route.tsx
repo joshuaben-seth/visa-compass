@@ -1,3 +1,5 @@
+import { LoadingImage } from '@/components/loading-image.tsx';
+import { LoadingRegion } from '@/components/loading-region.tsx';
 import { countryName } from '@/components/countries.ts';
 import { Icon } from '@/components/icon.tsx';
 import { Panel } from '@/components/ui.tsx';
@@ -91,7 +93,9 @@ export default function UserDetails() {
       </Link>
       <header className="row">
         {user.photo && (
-          <img
+          <LoadingImage
+            key={user.id}
+            thumbnail
             className="member-portrait"
             src={'/api/admin/users/' + user.id + '/photo'}
             alt=""
@@ -113,18 +117,20 @@ export default function UserDetails() {
           </Link>
         ))}
       </nav>
-      {section ? (
-        <Records records={result.records} />
-      ) : (
-        <dl className="member-summary">
-          {account.map(([label, value]) => (
-            <div key={label}>
-              <dt>{label}</dt>
-              <dd>{value}</dd>
-            </div>
-          ))}
-        </dl>
-      )}
+      <LoadingRegion label="Loading user records" navigation variant="table">
+        {section ? (
+          <Records records={result.records} />
+        ) : (
+          <dl className="member-summary">
+            {account.map(([label, value]) => (
+              <div key={label}>
+                <dt>{label}</dt>
+                <dd>{value}</dd>
+              </div>
+            ))}
+          </dl>
+        )}
+      </LoadingRegion>
       {section && (result.page > 1 || result.more) && (
         <nav className="row" aria-label="Results pages">
           {result.page > 1 && (

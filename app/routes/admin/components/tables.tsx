@@ -1,16 +1,21 @@
+import { useRegionPending, type LoadingSource } from '@/components/loading-region.tsx';
+import { SkeletonTableRows } from '@/components/skeleton.tsx';
 import { type ReactNode } from 'react';
 
 export function DataTable({
   headings,
   rows,
   caption,
+  loadingSources,
 }: {
   headings: string[];
   rows: ReactNode[][];
   caption?: string;
+  loadingSources?: readonly LoadingSource[];
 }) {
+  const busy = useRegionPending({ navigation: true, sources: loadingSources });
   return (
-    <div className="member-table-wrap">
+    <div className="member-table-wrap" aria-busy={busy}>
       <table className="member-table">
         {caption && <caption>{caption}</caption>}
         <thead>
@@ -23,15 +28,24 @@ export function DataTable({
           </tr>
         </thead>
         <tbody>
-          {rows.map((row, i) => (
-            <tr key={i}>
-              {row.map((cell, j) => (
-                <td key={j}>{cell}</td>
-              ))}
-            </tr>
-          ))}
+          {busy ? (
+            <SkeletonTableRows columns={headings.length} count={rows.length || 4} />
+          ) : (
+            rows.map((row, i) => (
+              <tr key={i}>
+                {row.map((cell, j) => (
+                  <td key={j}>{cell}</td>
+                ))}
+              </tr>
+            ))
+          )}
         </tbody>
       </table>
+      {busy && (
+        <span className="sk-label" role="status">
+          Loading table rows
+        </span>
+      )}
     </div>
   );
 }

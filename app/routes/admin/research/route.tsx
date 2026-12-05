@@ -1,3 +1,6 @@
+import { Skeleton } from '@/components/skeleton.tsx';
+import { FormProgress } from '@/components/ui.tsx';
+import { PendingForm as Form } from '@/components/ui.tsx';
 import { countryName, CountryPicker } from '@/components/countries.ts';
 import { SidePanel } from '@/components/side-panel.tsx';
 import {
@@ -21,7 +24,6 @@ import { apiRequest, memberResource } from '@/routes/api/shared/resource.ts';
 import { useEffect, useState } from 'react';
 import {
   data,
-  Form,
   redirect,
   useActionData,
   useFetcher,
@@ -125,6 +127,9 @@ export default function Research() {
               />
             </Field>
           </div>
+          {preference.state !== 'idle' && (
+            <FormProgress label="Saving model preference" />
+          )}
           {!config.configured && (
             <p>Set OPENROUTER_API_KEY on the server to enable live research.</p>
           )}
@@ -161,7 +166,14 @@ export default function Research() {
           saving. Edits are kept in this browser tab.
         </p>
         <div id="research-list" tabIndex={-1}>
-          {!job?.routes?.length && <p>No pathways awaiting review.</p>}
+          {!job?.routes?.length && !job?.active && <p>No pathways awaiting review.</p>}
+          {job?.active && (
+            <Skeleton
+              label="Researching pathways, existing results remain available"
+              variant="rows"
+              count={2}
+            />
+          )}
           {job?.routes
             ?.filter((candidate) => !dropped.includes(candidate.key))
             .map((candidate) => (

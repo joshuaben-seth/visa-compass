@@ -1,3 +1,4 @@
+import { LoadingRegion } from '@/components/loading-region.tsx';
 import { countryName } from '@/components/countries.ts';
 import {
   Button,
@@ -30,51 +31,57 @@ export default function Validation() {
   return (
     <Panel>
       <h3>Revalidation requests</h3>
-      {requests.length ? (
-        <ul className="checklist">
-          {requests.map((request) => (
-            <li key={request.id} className="flow">
-              <div className="row between">
-                <strong>
-                  {request.title} · {countryName(request.country)}
-                </strong>
-                <span className="badge">
-                  {
-                    labels[
-                      request.reviewing && request.state === 'open'
-                        ? 'reviewing'
-                        : request.state
-                    ]
-                  }
-                </span>
-              </div>
-              <div className="muted">
-                {new Intl.DateTimeFormat(undefined, {
-                  dateStyle: 'medium',
-                  timeZone: 'UTC',
-                }).format(new Date(request.created_at))}
-              </div>
-              <p>{request.reason || 'No reason provided.'}</p>
-              {request.staff_note && (
-                <p className="muted">Staff note: {request.staff_note}</p>
-              )}
-              <div className="row">
-                <Link className="source" to={'/pathway/' + request.pathway_id}>
-                  Open public pathway
-                </Link>
-                <Button
-                  className="button button-outline"
-                  onClick={() => setEditing(request)}
-                >
-                  Update status
-                </Button>
-              </div>
-            </li>
-          ))}
-        </ul>
-      ) : (
-        <p>No requests yet.</p>
-      )}
+      <LoadingRegion
+        label="Updating revalidation requests"
+        sources={[{ path: '/api/admin/validation' }]}
+        variant="checklist"
+      >
+        {requests.length ? (
+          <ul className="checklist">
+            {requests.map((request) => (
+              <li key={request.id} className="flow">
+                <div className="row between">
+                  <strong>
+                    {request.title} · {countryName(request.country)}
+                  </strong>
+                  <span className="badge">
+                    {
+                      labels[
+                        request.reviewing && request.state === 'open'
+                          ? 'reviewing'
+                          : request.state
+                      ]
+                    }
+                  </span>
+                </div>
+                <div className="muted">
+                  {new Intl.DateTimeFormat(undefined, {
+                    dateStyle: 'medium',
+                    timeZone: 'UTC',
+                  }).format(new Date(request.created_at))}
+                </div>
+                <p>{request.reason || 'No reason provided.'}</p>
+                {request.staff_note && (
+                  <p className="muted">Staff note: {request.staff_note}</p>
+                )}
+                <div className="row">
+                  <Link className="source" to={'/pathway/' + request.pathway_id}>
+                    Open public pathway
+                  </Link>
+                  <Button
+                    className="button button-outline"
+                    onClick={() => setEditing(request)}
+                  >
+                    Update status
+                  </Button>
+                </div>
+              </li>
+            ))}
+          </ul>
+        ) : (
+          <p>No requests yet.</p>
+        )}
+      </LoadingRegion>
       {editing && (
         <Modal title="Update revalidation request" onClose={() => setEditing(null)}>
           <JsonForm

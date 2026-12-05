@@ -1,3 +1,6 @@
+import { Skeleton } from '@/components/skeleton.tsx';
+import { useRegionPending } from '@/components/loading-region.tsx';
+import { FormProgress } from '@/components/ui.tsx';
 import { CountryPicker } from '@/components/countries.ts';
 import { SidePanel } from '@/components/side-panel.tsx';
 import {
@@ -39,6 +42,7 @@ export function CheckoutButton({
     <>
       <Button
         disabled={fetcher.state !== 'idle'}
+        aria-busy={fetcher.state !== 'idle'}
         onClick={() =>
           fetcher.submit(payload, {
             action,
@@ -49,6 +53,7 @@ export function CheckoutButton({
       >
         {label}
       </Button>
+      {fetcher.state !== 'idle' && <FormProgress label="Preparing secure checkout" />}
       <ErrorMessage message={fetcher.data?.error} />
     </>
   );
@@ -65,8 +70,11 @@ export function ServicePanel({
   documents: DocumentSummary[];
   passport?: string;
 }) {
-  if (!services) return null;
   const action = '/api/plans/' + planId + '/services';
+  const preparingQuote = useRegionPending({
+    sources: [{ path: action, operation: 'quote' }],
+  });
+  if (!services) return null;
   return (
     <Panel className="flow">
       <h3>Application services</h3>
@@ -175,6 +183,9 @@ export function ServicePanel({
           </JsonForm>
         </SidePanel>
       ))}
+      {preparingQuote && (
+        <Skeleton label="Preparing your service quote" variant="rows" count={1} />
+      )}
       {services.orders.map((order) => (
         <SidePanel
           key={order.id}

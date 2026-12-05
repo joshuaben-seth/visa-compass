@@ -1,3 +1,4 @@
+import { Skeleton } from './skeleton.tsx';
 import type { PDFDocumentProxy, RenderTask } from 'pdfjs-dist';
 import workerUrl from 'pdfjs-dist/build/pdf.worker.min.mjs?url';
 import { useEffect, useRef, useState } from 'react';
@@ -15,6 +16,12 @@ export function PdfPreview({ url }: { url: string }) {
   const [error, setError] = useState('');
   useEffect(() => {
     const controller = new AbortController();
+    setBusy(true);
+    setError('');
+    setNeedsPassword(false);
+    setPages(0);
+    setPage(1);
+    document.current = null;
     let destroy: (() => Promise<void>) | undefined;
     const load = async () => {
       const response = await fetch(url, { signal: controller.signal });
@@ -104,7 +111,14 @@ export function PdfPreview({ url }: { url: string }) {
           </Button>
         </div>
       )}
-      {busy && <p role="status">Loading page</p>}
+      {busy && (
+        <Skeleton
+          variant="document"
+          label={
+            pages ? 'Loading page ' + page + ' of ' + pages : 'Loading document preview'
+          }
+        />
+      )}
       <ErrorMessage message={error} />
       <canvas
         ref={canvas}

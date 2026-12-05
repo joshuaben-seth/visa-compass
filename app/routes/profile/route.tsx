@@ -1,3 +1,6 @@
+import { LoadingImage } from '@/components/loading-image.tsx';
+import { PendingForm as Form } from '@/components/ui.tsx';
+import { LoadingRegion } from '@/components/loading-region.tsx';
 import { CountryPicker, countryName } from '@/components/countries.ts';
 import { FormDialog } from '@/components/form-dialog.tsx';
 import { ImageField } from '@/components/image-field.tsx';
@@ -27,7 +30,6 @@ import { SignIn } from '@/routes/sign-in/route.tsx';
 import catalog from '@shared/countries.json';
 import { useState } from 'react';
 import {
-  Form,
   Link,
   data,
   useActionData,
@@ -129,10 +131,27 @@ export default function Profile() {
     <div className="profile-page">
       <header className="profile-cover">
         <div className="profile-avatar" aria-hidden="true">
-          {profile.photo ? <img src={profile.photo} alt="" /> : initials}
+          {profile.photo ? (
+            <LoadingImage
+              key={profile.photo}
+              src={profile.photo}
+              alt=""
+              thumbnail
+              className="profile-photo"
+            />
+          ) : (
+            initials
+          )}
         </div>
         <div className="profile-heading">
-          <h1 translate="no">{profile.name || 'Your profile'}</h1>
+          <LoadingRegion
+            label="Updating profile name"
+            variant="lines"
+            count={1}
+            sources={[{ path: '/api/profile', exact: true }]}
+          >
+            <h1 translate="no">{profile.name || 'Your profile'}</h1>
+          </LoadingRegion>
           <p translate="no">{session.user?.email}</p>
           <small>
             Member since{' '}
@@ -222,41 +241,51 @@ export default function Profile() {
             <h2>My passports</h2>
             {profile.passportFiles.length ? (
               <>
-                <ul className="files">
-                  {profile.passportFiles.map((file) => (
-                    <li key={file.country_code} className="passport-record">
-                      <div>
-                        <strong>{countryName(file.country_code)}</strong>
-                      </div>
-                      <div className="row">
-                        {file.id ? (
-                          <DocumentLink
-                            file={{
-                              id: file.id,
-                              name: file.name ?? 'Passport',
-                              mime: file.mime ?? undefined,
-                            }}
-                          />
-                        ) : (
-                          <Button
-                            className="button button-outline"
-                            onClick={() => setAddingPassport(true)}
+                <LoadingRegion
+                  label="Updating passports"
+                  sources={[
+                    { path: '/api/profile/passports' },
+                    { path: '/profile', method: 'POST' },
+                  ]}
+                  variant="rows"
+                  count={2}
+                >
+                  <ul className="files">
+                    {profile.passportFiles.map((file) => (
+                      <li key={file.country_code} className="passport-record">
+                        <div>
+                          <strong>{countryName(file.country_code)}</strong>
+                        </div>
+                        <div className="row">
+                          {file.id ? (
+                            <DocumentLink
+                              file={{
+                                id: file.id,
+                                name: file.name ?? 'Passport',
+                                mime: file.mime ?? undefined,
+                              }}
+                            />
+                          ) : (
+                            <Button
+                              className="button button-outline"
+                              onClick={() => setAddingPassport(true)}
+                            >
+                              Upload copy
+                            </Button>
+                          )}
+                          <JsonForm
+                            action={'/api/profile/passports/' + file.country_code}
+                            method="DELETE"
                           >
-                            Upload copy
-                          </Button>
-                        )}
-                        <JsonForm
-                          action={'/api/profile/passports/' + file.country_code}
-                          method="DELETE"
-                        >
-                          <Button type="submit" className="text-action">
-                            Remove
-                          </Button>
-                        </JsonForm>
-                      </div>
-                    </li>
-                  ))}
-                </ul>
+                            <Button type="submit" className="text-action">
+                              Remove
+                            </Button>
+                          </JsonForm>
+                        </div>
+                      </li>
+                    ))}
+                  </ul>
+                </LoadingRegion>
                 <Button
                   className="button button-outline"
                   onClick={() => setAddingPassport(true)}
@@ -271,23 +300,32 @@ export default function Profile() {
           <section className="profile-section">
             <h2>Suggested pathways</h2>
             {profile.suggestions.length ? (
-              <ul className="files">
-                {profile.suggestions.map((pathway) => (
-                  <li key={pathway.id}>
-                    <Link className="source" to={'/pathway/' + pathway.id}>
-                      {pathway.title}
-                    </Link>
-                    <p className="muted">
-                      {countryName(pathway.country)} · {pathway.category} ·{' '}
-                      {pathway.passport_match
-                        ? 'Passport listed in pathway guidance'
-                        : pathway.interest_match
-                          ? 'Based on recent views. Check passport requirements.'
-                          : 'Check passport requirements'}
-                    </p>
-                  </li>
-                ))}
-              </ul>
+              <LoadingRegion
+                label="Updating suggested pathways"
+                sources={[
+                  { path: '/api/profile/passports' },
+                  { path: '/profile', method: 'POST' },
+                ]}
+                variant="rows"
+              >
+                <ul className="files">
+                  {profile.suggestions.map((pathway) => (
+                    <li key={pathway.id}>
+                      <Link className="source" to={'/pathway/' + pathway.id}>
+                        {pathway.title}
+                      </Link>
+                      <p className="muted">
+                        {countryName(pathway.country)} · {pathway.category} ·{' '}
+                        {pathway.passport_match
+                          ? 'Passport listed in pathway guidance'
+                          : pathway.interest_match
+                            ? 'Based on recent views. Check passport requirements.'
+                            : 'Check passport requirements'}
+                      </p>
+                    </li>
+                  ))}
+                </ul>
+              </LoadingRegion>
             ) : (
               <p className="muted">
                 You have explored all current suggestions.{' '}

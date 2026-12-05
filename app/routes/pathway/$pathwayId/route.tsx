@@ -1,3 +1,4 @@
+import { PendingForm as Form } from '@/components/ui.tsx';
 import { CountryPicker, countryName } from '@/components/countries.ts';
 import { Icon } from '@/components/icon.tsx';
 import { CountryPrint } from '@/components/pathway-card.tsx';
@@ -21,7 +22,6 @@ import { SignIn } from '@/routes/sign-in/route.tsx';
 import { factGroups } from '@shared/pathway-facts.ts';
 import { useEffect, useState } from 'react';
 import {
-  Form,
   Link,
   data,
   redirect,

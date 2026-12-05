@@ -1,3 +1,4 @@
+import { LoadingRegion } from '@/components/loading-region.tsx';
 import { FormDialog } from '@/components/form-dialog.tsx';
 import { Icon } from '@/components/icon.tsx';
 import {
@@ -34,45 +35,51 @@ export default function Documents() {
         title="Documents"
         description="Your saved files. Tag a file to use it automatically on matching checklist steps."
       />
-      {documents === null ? (
-        <SignInRequired action="access your documents" />
-      ) : !documents.length ? (
-        <Empty>Add a file to a document step in one of your applications.</Empty>
-      ) : (
-        <Panel>
-          <ul className="files">
-            {documents.map((file) => (
-              <li key={file.id} className="vault-row">
-                <div className="vault-item">
-                  <div>
-                    <DocumentLink file={file} />
-                    <small>{formatSize(file.size)}</small>
+      <LoadingRegion
+        label="Updating documents"
+        sources={[{ path: '/api/documents' }]}
+        variant="rows"
+      >
+        {documents === null ? (
+          <SignInRequired action="access your documents" />
+        ) : !documents.length ? (
+          <Empty>Add a file to a document step in one of your applications.</Empty>
+        ) : (
+          <Panel>
+            <ul className="files">
+              {documents.map((file) => (
+                <li key={file.id} className="vault-row">
+                  <div className="vault-item">
+                    <div>
+                      <DocumentLink file={file} />
+                      <small>{formatSize(file.size)}</small>
+                    </div>
+                    <span className="vault-tag">
+                      {session.documentTags?.[file.tag || ''] || 'No tag'}
+                    </span>
                   </div>
-                  <span className="vault-tag">
-                    {session.documentTags?.[file.tag || ''] || 'No tag'}
-                  </span>
-                </div>
-                <div className="vault-actions">
-                  <Button
-                    className="icon-button"
-                    aria-label={'Edit tag for ' + file.name}
-                    onClick={() => setEditing({ mode: 'tag', file })}
-                  >
-                    <Icon name="edit" />
-                  </Button>
-                  <Button
-                    className="icon-button"
-                    aria-label={'Remove ' + file.name}
-                    onClick={() => setEditing({ mode: 'remove', file })}
-                  >
-                    <Icon name="trash" />
-                  </Button>
-                </div>
-              </li>
-            ))}
-          </ul>
-        </Panel>
-      )}
+                  <div className="vault-actions">
+                    <Button
+                      className="icon-button"
+                      aria-label={'Edit tag for ' + file.name}
+                      onClick={() => setEditing({ mode: 'tag', file })}
+                    >
+                      <Icon name="edit" />
+                    </Button>
+                    <Button
+                      className="icon-button"
+                      aria-label={'Remove ' + file.name}
+                      onClick={() => setEditing({ mode: 'remove', file })}
+                    >
+                      <Icon name="trash" />
+                    </Button>
+                  </div>
+                </li>
+              ))}
+            </ul>
+          </Panel>
+        )}
+      </LoadingRegion>
       {editing && (
         <FormDialog
           title={editing.mode === 'tag' ? 'Edit document type' : 'Remove document'}

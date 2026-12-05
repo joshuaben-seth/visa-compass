@@ -1,3 +1,4 @@
+import { FormProgress } from './ui.tsx';
 import { useEffect, useState } from 'react';
 import { useLocation, useRevalidator } from 'react-router';
 import { Icon } from './icon.tsx';
@@ -64,6 +65,7 @@ export function LanguageChooser({
   const [language, setLanguage] = useState('en');
   const [open, setOpen] = useState(false);
   const [error, setError] = useState('');
+  const [translating, setTranslating] = useState(false);
   const location = useLocation();
   const revalidator = useRevalidator();
   const choices = enabled ? [...basic, ...extended] : basic;
@@ -92,7 +94,7 @@ export function LanguageChooser({
           !node.nodeValue?.trim() ||
           !parent ||
           parent.closest(
-            'script,style,svg,input,textarea,option,[translate="no"],.brand,#account,.document-name,.note-text,dialog,#toast',
+            'script,style,svg,input,textarea,option,[translate="no"],.brand,#account,.document-name,.note-text,dialog,#toast,[role="status"]',
           )
         )
           continue;
@@ -111,6 +113,7 @@ export function LanguageChooser({
           : [...new Set(nodes.map(({ record }) => record.source.trim()))].filter(
               (value) => !memo.has(value),
             );
+      setTranslating(phrases.length > 0);
       while (phrases.length) {
         const batch: string[] = [];
         let length = 0;
@@ -158,9 +161,13 @@ export function LanguageChooser({
               : record.source.replace(record.source.trim(), () => value);
       }
     };
-    void translate().catch((error) => {
-      if (live && error.name !== 'AbortError') setError(error.message);
-    });
+    void translate()
+      .catch((error) => {
+        if (live && error.name !== 'AbortError') setError(error.message);
+      })
+      .finally(() => {
+        if (live) setTranslating(false);
+      });
     return () => {
       live = false;
       controller.abort();
@@ -199,6 +206,7 @@ export function LanguageChooser({
               ])}
             />
           </Field>
+          {translating && <FormProgress label="Translating page text" />}
           <ErrorMessage message={error} />
           <Button onClick={() => setOpen(false)}>Done</Button>
         </Modal>

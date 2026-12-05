@@ -1,3 +1,4 @@
+import { PendingForm as Form } from '@/components/ui.tsx';
 import {
   Button,
   ErrorMessage,
@@ -15,7 +16,6 @@ import { apiRequest } from '@/routes/api/shared/resource.ts';
 import { useEffect } from 'react';
 import {
   data,
-  Form,
   Link,
   redirect,
   useActionData,
