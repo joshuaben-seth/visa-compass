@@ -7,3 +7,8 @@ dist/
 .env.*
 !.env.example
 .DS_Store
+build/
+.react-router/
+.wrangler/
+public/pdf*.mjs
+public/sw.js

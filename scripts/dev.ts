@@ -1,41 +1,54 @@
-import type {Env} from '../src/env.ts';
-import {advanceImports,beginImports} from '../src/visa-catalogue.ts';
-import {serviceWork} from '../src/service-work.ts';
-import {processEvents} from '../src/billing.ts';
-import {sendRefunds} from '../src/service-orders.ts';
-import './build.ts';
-import {deliverMilestones} from '../src/analytics.ts';
-import { existsSync } from 'node:fs';
-import { loadEnvFile } from 'node:process';
-import { prepareLocal, startLocal } from './runtime.ts';
+import settings from '@config';
+import { type Env } from '@workers/env.ts';
+import { spawn } from 'node:child_process';
+import { join } from 'node:path';
+import { getPlatformProxy } from 'wrangler';
+import { prepareDatabase } from './migrations.ts';
 
-if (existsSync('.env')) loadEnvFile('.env');
-const port = Number(process.env.PORT ?? 8788);
-const bindings = {};
-for (const name of ['IMMIGRATIONOK_API_KEY','IMMIGRATIONOK_DESTINATIONS','SHERPA_API_KEY','OPAIGE_API_KEY','OPAIGE_WEBHOOK_SECRET','BACHS_SERVICE_CHECKOUT_VERIFIED','MIXPANEL_PROJECT_TOKEN','GOOGLE_TRANSLATE_API_KEY','OPENROUTER_API_KEY', 'APP_ORIGIN', 'GOOGLE_CLIENT_ID', 'GOOGLE_CLIENT_SECRET', 'BACHS_MODE', 'BACHS_API_KEY', 'BACHS_WEBHOOK_SECRET', 'BACHS_RECURRING_CURRENCIES', 'RESEND_API_KEY', 'RESEND_FROM_EMAIL']) {
-  if (process.env[name]) bindings[name] = process.env[name];
-}
-const runtime = startLocal({ port, persist: process.env.LOCAL_STATE_DIR || true, bindings });
+const state = process.env.LOCAL_STATE_DIR || '.wrangler/state';
+
+const proxy = await getPlatformProxy<Env>({
+  configPath: 'wrangler.jsonc',
+  persist: { path: join(state, 'v3') },
+  remoteBindings: false,
+});
+
 try {
-  const url = await runtime.ready;
-  const database = await prepareLocal(runtime);
-  const env={...bindings,DB:database,DOCUMENTS:await runtime.getR2Bucket('DOCUMENTS')} as unknown as Env;
-  let lastCatalogueDay=new Date().toISOString().slice(0,10),running=false;
-  const timer=setInterval(async()=>{
-    if(running) return;
-    running=true;
-    try {
-      const day=new Date().toISOString().slice(0,10);
-      if(day!==lastCatalogueDay) {await beginImports(env);lastCatalogueDay=day;}
-      else await advanceImports(env);
-      await processEvents(env);
-      await Promise.all([sendRefunds(env),serviceWork(env),deliverMilestones(env)]);
-    } catch {console.error('Local background work will retry in five minutes.');}
-    finally {running=false;}
-  },300_000);
-  console.log('VisaCompass is running at ' + url.origin);
-  for (const signal of ['SIGINT', 'SIGTERM']) process.once(signal, async () => { clearInterval(timer); await runtime.dispose(); });
-} catch (error) {
-  await runtime.dispose();
-  throw error;
+  await prepareDatabase(proxy.env.DB);
+} finally {
+  await proxy.dispose();
 }
+
+const port = process.env.PORT || '8788';
+
+const app = spawn(
+  'pnpm',
+  ['exec', 'react-router', 'dev', '--host', '127.0.0.1', '--port', port],
+  { stdio: 'inherit', env: process.env },
+);
+
+let day = new Date().toISOString().slice(0, 10);
+
+const scheduled = setInterval(async () => {
+  const today = new Date().toISOString().slice(0, 10);
+  const cron = today === day ? settings.billingCron : settings.cleanupCron;
+  day = today;
+  try {
+    await fetch(
+      'http://127.0.0.1:' +
+        port +
+        '/cdn-cgi/handler/scheduled?cron=' +
+        encodeURIComponent(cron),
+    );
+  } catch {
+    console.error('Local scheduled work will retry in five minutes.');
+  }
+}, 300_000);
+
+for (const signal of ['SIGINT', 'SIGTERM'] as const)
+  process.once(signal, () => app.kill(signal));
+
+app.once('exit', (code) => {
+  clearInterval(scheduled);
+  process.exitCode = code ?? 1;
+});

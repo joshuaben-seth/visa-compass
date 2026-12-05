@@ -3,7 +3,7 @@
   "name": "VisaCompass",
   "short_name": "VisaCompass",
   "description": "Explore visa pathways and prepare for your next move.",
-  "start_url": "/#/",
+  "start_url": "/",
   "scope": "/",
   "display": "standalone",
   "background_color": "#F5EBDC",

@@ -1,0 +1,10 @@
+node_modules
+build
+dist
+.local
+.wrangler
+.react-router
+migrations
+pnpm-lock.yaml
+public/pdf*.mjs
+public/sw.js

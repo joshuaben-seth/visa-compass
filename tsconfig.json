@@ -7,18 +7,31 @@
     "resolveJsonModule": true,
     "noEmit": true,
     "skipLibCheck": true,
-    "lib": [
-      "ES2023",
-      "DOM",
-      "DOM.Iterable"
-    ],
-    "types": [],
-    "moduleDetection": "force"
+    "lib": ["ES2023", "DOM", "DOM.Iterable"],
+    "types": ["node", "vite/client"],
+    "moduleDetection": "force",
+    "jsx": "react-jsx",
+    "rootDirs": [".", "./.react-router/types"],
+    "paths": {
+      "@/*": ["./app/*"],
+      "@db/*": ["./app/db/*"],
+      "@shared/*": ["./app/shared/*"],
+      "@workers/*": ["./workers/*"],
+      "@config": ["./cloudflare.deploy.json"],
+      "@migrations/*": ["./migrations/*"]
+    },
+    "noImplicitAny": true,
+    "strictNullChecks": true,
+    "noUnusedLocals": true,
+    "noUnusedParameters": true
   },
   "include": [
-    "public"
+    "public",
+    "scripts",
+    "*.config.ts",
+    ".react-router/types",
+    "app",
+    "workers"
   ],
-  "exclude": [
-    "public/sw.ts"
-  ]
+  "exclude": ["app/service-worker.ts"]
 }

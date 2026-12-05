@@ -8,29 +8,45 @@
     "node": ">=22"
   },
   "scripts": {
-    "build": "node --import tsx scripts/build.ts",
+    "build": "react-router build && node --import tsx scripts/service-worker.ts",
     "dev": "node --import tsx scripts/dev.ts",
-    "check": "tsc && tsc -p tsconfig.worker.json && tsc -p tsconfig.sw.json && tsc -p tsconfig.tools.json && node --import tsx scripts/check.ts",
-    "test": "pnpm run build && node --import tsx --test scripts/*.test.ts",
-    "deploy": "node --import tsx scripts/deploy.ts"
+    "check": "react-router typegen && tsc && tsc -p tsconfig.sw.json && node --import tsx scripts/check.ts",
+    "test": "pnpm run build && node --import tsx scripts/test-build.ts && node --import tsx --test scripts/*.test.ts",
+    "deploy": "pnpm run build && node --import tsx scripts/deploy.ts",
+    "db:generate": "drizzle-kit generate && drizzle-kit generate --config drizzle.research.config.ts && drizzle-kit generate --config drizzle.limits.config.ts",
+    "db:check": "drizzle-kit check && drizzle-kit check --config drizzle.research.config.ts && drizzle-kit check --config drizzle.limits.config.ts"
   },
   "dependencies": {
     "@simplewebauthn/browser": "13.3.0",
     "@simplewebauthn/server": "13.3.0",
+    "drizzle-orm": "^0.45.4",
     "franc-min": "6.2.0",
     "i18n-iso-countries": "^7.14.0",
     "jose": "6.2.12",
-    "lucide": "1.83.0",
+    "lucide-react": "^1.88.0",
     "pdf-lib": "^1.17.1",
-    "pdfjs-dist": "^6.5.438"
+    "pdfjs-dist": "^6.5.438",
+    "react": "^19.3.1",
+    "react-dom": "^19.3.1",
+    "react-router": "^8.5.3",
+    "zod": "^4.6.7"
   },
   "devDependencies": {
-    "@cloudflare/workers-types": "^4.20260702.1",
+    "@cloudflare/vite-plugin": "^1.72.1",
+    "@cloudflare/workers-types": "^5.20261203.1",
     "@levischuck/tiny-cbor": "0.2.11",
+    "@libsql/client": "^0.18.0",
+    "@react-router/dev": "^8.5.3",
     "@types/node": "^22.20.7",
+    "@types/react": "^19.3.3",
+    "@types/react-dom": "^19.3.0",
+    "drizzle-kit": "^0.31.11",
     "esbuild": "0.28.2",
     "miniflare": "4.20260310.0",
+    "prettier": "^3.10.2",
     "tsx": "^4.23.15",
-    "typescript": "5.9.3"
+    "typescript": "5.9.3",
+    "vite": "^8.4.1",
+    "wrangler": "^4.171.0"
   }
 }

@@ -1,0 +1,78 @@
+{
+  "$schema": "node_modules/wrangler/config-schema.json",
+  "name": "visa-compass",
+  "main": "workers/app.ts",
+  "account_id": "686d0de0cefe9bb783bca48c0d6abd84",
+  "compatibility_date": "2026-11-22",
+  "compatibility_flags": [
+    "nodejs_compat"
+  ],
+  "assets": {
+    "directory": "build/client",
+    "binding": "ASSETS"
+  },
+  "d1_databases": [
+    {
+      "binding": "DB",
+      "database_name": "visa-compass",
+      "database_id": "bd637693-4f5a-4853-89fa-951c62b77b98",
+      "migrations_dir": "migrations"
+    }
+  ],
+  "r2_buckets": [
+    {
+      "binding": "DOCUMENTS",
+      "bucket_name": "visa-compass-documents"
+    }
+  ],
+  "durable_objects": {
+    "bindings": [
+      {
+        "name": "RESEARCH_JOBS",
+        "class_name": "ResearchJob"
+      },
+      {
+        "name": "ACTION_LIMITS",
+        "class_name": "ActionLimits"
+      },
+      {
+        "name": "VALIDATION_QUEUE",
+        "class_name": "WeeklyValidation"
+      }
+    ]
+  },
+  "migrations": [
+    {
+      "tag": "v1",
+      "new_sqlite_classes": [
+        "ActionLimits",
+        "WeeklyValidation"
+      ]
+    },
+    {
+      "tag": "v2",
+      "new_sqlite_classes": [
+        "ResearchJob"
+      ]
+    }
+  ],
+  "vars": {
+    "APP_ORIGIN": "https://visacompass.app"
+  },
+  "triggers": {
+    "crons": [
+      "17 3 * * *",
+      "*/5 * * * *"
+    ]
+  },
+  "observability": {
+    "enabled": true,
+    "traces": {
+      "enabled": true
+    }
+  },
+  "placement": {
+    "mode": "smart"
+  },
+  "keep_vars": true
+}

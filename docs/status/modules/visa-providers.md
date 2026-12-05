@@ -2,7 +2,7 @@
 
 ## Where to find it
 
-In **Backoffice > Visa providers**, activate a provider, refresh a catalogue, link a source record to a pathway, set Opaige service defaults, and configure individual route offers. In **Backoffice > Application support**, set the price of a staff review. A blank staff price closes new staff review sales. All three external providers start disabled.
+In **Backoffice > Visa providers**, activate a provider, refresh a catalogue, link a source record to a pathway, set Opaige service defaults, and configure individual route offers. In **Backoffice > Application support**, set the price of a staff review. A blank staff price closes new staff review sales. All external providers start disabled.
 
 Applicants browse the existing Explore directory. Their profile compares saved passports and optional answers with locally stored conditions. An application holds its checklist snapshot. Its **Application services** section shows the paid options available for that route, asks for consent and presents an itemised quote before opening Bachs. Returning to an application shows its payment, review or filing status.
 
@@ -21,7 +21,7 @@ Use each company's sandbox credentials on a separate database from production. S
 
 ## Daily operations
 
-The existing daily Worker trigger starts catalogue imports at 03:17 UTC. The five-minute trigger continues staged imports, checks active filings, processes signed Bachs events and sends pending refunds. A partial or failed refresh leaves the last completed catalogue available until its individual records expire. Turning off an integration stops new sales that depend on it. A saved application retains its snapshot. Staff can map ambiguous records under **Review imported records** and then refresh the catalogue. Existing case reconciliation continues after deactivation.
+In Backoffice > Visa providers > Manage, set each catalogue provider’s refresh count and period: for example, four refreshes per day or three per week. Refreshes are spaced evenly and default to once per day. The five-minute Worker trigger starts due imports and continues staged imports, checks active filings, processes signed Bachs events and sends pending refunds. Due imports start within five minutes of their scheduled time. A refresh can make multiple supplier requests and take several batches. An active import is never replaced by an overlapping scheduled run. Enabling a provider starts its first import immediately; Refresh catalogue starts one manually. Saving an already enabled provider does not trigger a refresh. Changing its schedule sets the next refresh one interval from the save. Choose a permitted data lifetime that covers the interval between refreshes. Disabled providers do not import. A partial or failed refresh leaves the last completed catalogue available until its individual records expire. Turning off an integration stops new sales that depend on it. A saved application retains its snapshot. Staff can map ambiguous records under **Review imported records** and then refresh the catalogue. Existing case reconciliation continues after deactivation.
 
 A percentage markup applies to the contracted service cost. For example, a service costing USD 10, a government fee of USD 100 and a 20% markup produce a total of USD 112. Flat defaults have a currency. A flat override in the offer's currency supports another market. Clearing an override restores the service default. Staff may update an offer's supplier price and validity when the contract changes. Existing staff review requests retain their recorded terms. A request awaiting payment under the former process stays visible to the team and blocks a second purchase while the team resolves it.
 
@@ -41,3 +41,24 @@ Before enabling a production provider, compare a representative authenticated re
 
 The screens follow GOV.UK guidance for reviewing information before payment and W3C guidance for keyboard focus and reflow. [Check answers](https://design-system.service.gov.uk/patterns/check-answers/) · [Modal dialogs](https://www.w3.org/WAI/ARIA/apg/patterns/dialog-modal/) · [Reflow](https://www.w3.org/WAI/WCAG22/Understanding/reflow.html)
 
+
+## Catalogue adapters
+
+`app/routes/api/providers/helpers/visa-data-providers/visa-catalogue-provider.ts` defines the `VisaCatalogueProvider` interface, with `page(cursor)` returning normalized `VisaRecord` objects and a provider-owned pagination cursor. `immigration-ok.ts` and `sherpa.ts` each implement the interface and own their API requests, response mapping and cursor validation. `feed-utils.ts` holds shared HTTP and normalization helpers.
+
+To add a catalogue provider, implement this interface in a separate file, register its factory in `visa-data-providers/index.ts`, and add its database seed, display name, credentials and adapter fixtures. The importer and scheduler select registered provider IDs and use the interface without supplier-specific branches. `opaige.ts` remains separate because document reviews and government filings have a different contract.
+
+
+## Free catalogue providers and purpose activation (December 2026)
+
+Backoffice > Visa providers now includes GOV.UK and Nomad Terminal. Neither needs an API key. Manage a provider and choose its enabled purposes using the shared multi-select. An active provider must have at least one purpose. Purpose changes filter existing source visibility immediately and start a fresh import for an enabled catalogue provider. Opaige offers are also restricted to enabled purposes. Existing paid requests continue through reconciliation.
+
+GOV.UK imports visitor, work and student guidance from the three browse JSON feeds. These are guidance links, without personal eligibility decisions or a complete document checklist. Administrative pages and withdrawn entries are excluded. Programme availability must still be checked in the official guidance. Digital nomad is now a purpose in the directory, quiz, research and pathway editor, with a corresponding profile answer.
+
+Nomad Terminal imports open programmes from the full Digital Nomad Visa Tracker JSON. New pathways are drafts under Backoffice > Pathways. Staff must verify the official sources and publish them. The import preserves income, savings and proof of funds separately, including Thailand DTV's 500,000 THB rule. Missing amounts remain unknown. Imported notes, checked dates, source links and CC BY 4.0 attribution are retained. The public source panel credits and links to Nomad Terminal. Staff edits override imported content through the existing pathway editor.
+
+The applicant's Application services section now displays completed Opaige document consistency checks: findings, explanations, fixes, unreadable pages, original filenames and local page numbers. Optional paired trip dates are forwarded for validity checks. A structured provider severity summary is not rendered as prose. Opaige requires a configured company key with files:review scope, activation for the pathway purpose, a verified route offer, and checkout configuration. Its production document review is paid. The free catalogue feeds do not review uploaded files. The check describes document consistency and leaves the application decision to the issuing authority.
+
+This delivery does not automatically enable sales, set a NGN 20,000 price, or promise a free recheck. Staff review pricing and the existing staff workflow remain available. DoINeedVisa remains deferred.
+
+Validation: live GOV.UK work feed and the full Nomad Terminal JSON were parsed locally. Isolated D1 tests cover purpose filtering, draft publication, disabled-purpose visibility, direct and framework fetcher validation, and upgrading existing plans, source records and cascading browsing history. Existing provider scheduling and paid-service regression tests also pass. The provider form was exercised in the browser, including an empty-purpose validation error and saving a purpose selection. Completed findings and original file/page references were checked at desktop and 390 px mobile widths, including Escape dismissal and focus return. All 23 regression tests, the TypeScript/architecture checks, and migration checks pass. This is a local implementation; production activation and a real Opaige review remain unverified.
