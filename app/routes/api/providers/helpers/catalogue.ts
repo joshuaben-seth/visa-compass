@@ -1,6 +1,7 @@
 import { providerDefinitions } from '@shared/visa-providers.ts';
 import { createCatalogueProvider } from './visa-data-providers/index.ts';
 import { CatalogueError } from './visa-data-providers/catalogue-error.ts';
+import { catalogueIdentity } from './catalogue-identity.ts';
 import {
   insertCatalogueRun,
   ownsCatalogueLease,
@@ -10,14 +11,9 @@ import {
 import { atomicBatch } from '@db/batch.ts';
 import { database } from '@db/client.ts';
 import * as schema from '@db/schema.ts';
-import type {
-  Pathway,
-  PathwayRecord,
-  VisaProvider,
-  VisaRecord,
-} from '@shared/domain.ts';
+import type { Pathway, VisaProvider, VisaRecord } from '@shared/domain.ts';
 import { type Env } from '@workers/env.ts';
-import { and, asc, desc, eq, lt, notExists, or, sql } from 'drizzle-orm';
+import { and, asc, desc, eq, exists, lt, notExists, or, sql } from 'drizzle-orm';
 import type { BatchItem } from 'drizzle-orm/batch';
 import type { FeedCursor } from './visa-data-providers/visa-catalogue-provider.ts';
 
@@ -33,57 +29,6 @@ export async function beginImports(
 ) {
   await queueCatalogueImports(env, only, scheduled ? 'scheduled' : 'manual', now);
   await advanceImports(env);
-}
-
-async function canonical(
-  record: VisaRecord,
-  aliases: Map<string, string>,
-  known: Pick<
-    PathwayRecord,
-    'id' | 'country_code' | 'category' | 'source' | 'title' | 'imported'
-  >[],
-) {
-  const mapped = aliases.get(record.external);
-  if (mapped) return { id: mapped, ambiguous: false };
-  const slug = (s: string) =>
-    s
-      .toLowerCase()
-      .normalize('NFKD')
-      .replace(/[^a-z0-9]+/g, '-')
-      .replace(/^-|-$/g, '');
-  const exact = known.filter(
-    (p) =>
-      p.country_code === record.country &&
-      p.category === record.category &&
-      ((record.source &&
-        record.source === p.source &&
-        slug(p.title) === slug(record.title)) ||
-        (!p.imported && slug(p.title) === slug(record.title))),
-  );
-  if (exact.length === 1) return { id: exact[0].id, ambiguous: false };
-  const bytes = await crypto.subtle.digest(
-    'SHA-256',
-    new TextEncoder().encode(
-      [record.country, record.category, slug(record.identity) || record.identity].join(
-        '|',
-      ),
-    ),
-  );
-  const id =
-    'visa-' +
-    record.country.toLowerCase() +
-    '-' +
-    Array.from(new Uint8Array(bytes).slice(0, 12), (n) =>
-      n.toString(16).padStart(2, '0'),
-    ).join('');
-  const ambiguous = known.some(
-    (p) =>
-      p.id !== id &&
-      p.country_code === record.country &&
-      p.category === record.category &&
-      slug(p.title) === slug(record.title),
-  );
-  return { id, ambiguous };
 }
 
 async function advance(
@@ -196,13 +141,67 @@ async function advance(
         imported: schema.pathways.imported,
       })
       .from(schema.pathways)
+      .where(
+        or(
+          eq(schema.pathways.imported, 0),
+          exists(
+            database(env.DB)
+              .select({ id: schema.visaSources.pathwayId })
+              .from(schema.visaSources)
+              .where(
+                and(
+                  eq(schema.visaSources.pathwayId, schema.pathways.id),
+                  eq(schema.visaSources.needsMapping, 0),
+                ),
+              ),
+          ),
+        ),
+      )
       .all();
+    const sourceRecords = await database(env.DB)
+      .select({
+        provider: schema.visaSources.provider,
+        externalId: schema.visaSources.externalId,
+        pathwayId: schema.visaSources.pathwayId,
+        payload: schema.visaSources.payload,
+      })
+      .from(schema.visaSources)
+      .innerJoin(
+        schema.visaProviders,
+        and(
+          eq(schema.visaSources.provider, schema.visaProviders.id),
+          or(
+            eq(schema.visaSources.run, schema.visaProviders.activeRun),
+            eq(schema.visaSources.run, schema.visaProviders.runId),
+          ),
+        ),
+      )
+      .where(eq(schema.visaSources.needsMapping, 0))
+      .all();
+    const previous = new Map<string, string>();
+    for (const source of sourceRecords) {
+      const record = JSON.parse(source.payload) as VisaRecord;
+      known.push({
+        id: source.pathwayId,
+        country_code: record.country,
+        category: record.category,
+        source: record.source,
+        title: record.title,
+        imported: 1,
+      });
+      if (source.provider === p.id) previous.set(source.externalId, source.pathwayId);
+    }
     const batch: BatchItem<'sqlite'>[] = [];
     const day = new Date().toISOString();
     for (const r of records) {
       if (!p.purposes.includes(r.category)) continue;
-      const { id: path, ambiguous } = await canonical(r, aliases, known);
-      if (!known.some((p) => p.id === path))
+      const { id: path, ambiguous } = await catalogueIdentity(
+        r,
+        aliases,
+        known,
+        previous.get(r.external),
+      );
+      if (!ambiguous && !known.some((p) => p.id === path))
         known.push({
           id: path,
           country_code: r.country,
