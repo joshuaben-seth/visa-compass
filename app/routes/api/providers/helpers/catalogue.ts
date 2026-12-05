@@ -1,8 +1,12 @@
 import { providerDefinitions } from '@shared/visa-providers.ts';
+import { createCatalogueProvider } from './visa-data-providers/index.ts';
+import { CatalogueError } from './visa-data-providers/catalogue-error.ts';
 import {
-  catalogueProviderIds,
-  createCatalogueProvider,
-} from './visa-data-providers/index.ts';
+  insertCatalogueRun,
+  ownsCatalogueLease,
+  queueCatalogueImports,
+  recordCatalogueChanges,
+} from './catalogue-history.ts';
 import { atomicBatch } from '@db/batch.ts';
 import { database } from '@db/client.ts';
 import * as schema from '@db/schema.ts';
@@ -13,7 +17,7 @@ import type {
   VisaRecord,
 } from '@shared/domain.ts';
 import { type Env } from '@workers/env.ts';
-import { and, asc, desc, eq, inArray, lte, lt, notExists, or, sql } from 'drizzle-orm';
+import { and, asc, desc, eq, lt, notExists, or, sql } from 'drizzle-orm';
 import type { BatchItem } from 'drizzle-orm/batch';
 import type { FeedCursor } from './visa-data-providers/visa-catalogue-provider.ts';
 
@@ -27,25 +31,7 @@ export async function beginImports(
   scheduled = false,
   now = Date.now(),
 ) {
-  await database(env.DB)
-    .update(schema.visaProviders)
-    .set({
-      runId: sql`lower(hex(randomblob(16)))`,
-      cursor: '{}',
-      leaseUntil: 0,
-      nextImportAt: sql`${now} + CAST((CASE WHEN ${schema.visaProviders.refreshPeriod} = 'week' THEN 604800000 ELSE 86400000 END) / ${schema.visaProviders.refreshCount} AS INTEGER)`,
-      lastError: null,
-    })
-    .where(
-      and(
-        eq(schema.visaProviders.enabled, 1),
-        inArray(schema.visaProviders.id, catalogueProviderIds),
-        sql`${schema.visaProviders.runId} IS NULL`,
-        scheduled ? lte(schema.visaProviders.nextImportAt, now) : undefined,
-        sql`(${only ?? null} IS NULL OR ${schema.visaProviders.id}=${only ?? null})`,
-      ),
-    )
-    .run();
+  await queueCatalogueImports(env, only, scheduled ? 'scheduled' : 'manual', now);
   await advanceImports(env);
 }
 
@@ -106,39 +92,82 @@ async function advance(
 ) {
   const runId = p.run_id;
   if (!runId || !p.cursor) return;
-  const until = Date.now() + 120000;
-  const locked = await database(env.DB)
+  const db = database(env.DB);
+  const now = Date.now();
+  const until = now + 120000;
+  const locked = await db
     .update(schema.visaProviders)
     .set({ leaseUntil: until })
     .where(
       and(
         eq(schema.visaProviders.id, p.id),
         eq(schema.visaProviders.runId, runId),
+        eq(schema.visaProviders.cursor, p.cursor),
         eq(schema.visaProviders.enabled, 1),
-        lt(schema.visaProviders.leaseUntil, Date.now()),
+        lt(schema.visaProviders.leaseUntil, now),
       ),
     )
     .run();
   if (!locked.meta.changes) return;
+  const lease = ownsCatalogueLease(db, p.id, runId, until);
+  const run = schema.catalogueRuns;
+  const currentRun = and(eq(run.id, runId), lease);
+  const pageCompleted = sql`${run.pages} + 1`;
+  const providerRun = and(
+    eq(schema.visaProviders.id, p.id),
+    eq(schema.visaProviders.runId, runId),
+    eq(schema.visaProviders.leaseUntil, until),
+    eq(schema.visaProviders.enabled, 1),
+  );
+  const history = await db
+    .update(run)
+    .set({
+      status: 'running',
+      startedAt: sql`coalesce(${run.startedAt}, ${now})`,
+      retryAt: null,
+    })
+    .where(currentRun)
+    .run();
+  if (!history.meta.changes) {
+    // Resume imports that were already in progress when history was deployed.
+    const legacy = await insertCatalogueRun(db, 'legacy', now, 'running', providerRun)
+      .onConflictDoNothing()
+      .run();
+    if (!legacy.meta.changes) return;
+  }
+  let stagedKey: string | null = null;
+  let next: FeedCursor | null = null;
+
   try {
     const feed = createCatalogueProvider(p.id, env);
     const cursor = JSON.parse(p.cursor) as FeedCursor;
-    const stagedKey = typeof cursor.staged === 'string' ? cursor.staged : null;
+    stagedKey = typeof cursor.staged === 'string' ? cursor.staged : null;
     const offset = typeof cursor.offset === 'number' ? cursor.offset : 0;
     const objectKey = 'visa-catalogue/' + p.id + '/' + runId;
     let records;
-    let next: FeedCursor | null;
     if (stagedKey) {
       const cached = await env.DOCUMENTS.get(stagedKey);
       if (!cached)
-        throw new Error('Staged provider page expired. Start a fresh import.');
+        throw new CatalogueError('Staged provider page expired. Start a fresh import.');
       const staged = await cached.json<{
         records: VisaRecord[];
         next: FeedCursor | null;
       }>();
       records = staged.records.slice(offset);
       next = staged.next;
-    } else ({ records, next } = await feed.page(cursor));
+    } else {
+      try {
+        ({ records, next } = await feed.page(cursor));
+      } catch (error) {
+        if (error instanceof Error && error.name === 'TimeoutError')
+          throw new CatalogueError('The provider request timed out.', true);
+        if (error instanceof TypeError)
+          throw new CatalogueError('Could not reach the provider.', true);
+        if (error instanceof SyntaxError)
+          throw new CatalogueError('The provider response was not valid JSON.');
+        throw error;
+      }
+    }
     if (records.length > 12) {
       const key = stagedKey || objectKey + '-' + crypto.randomUUID();
       if (!stagedKey) await env.DOCUMENTS.put(key, JSON.stringify({ records, next }));
@@ -186,7 +215,8 @@ async function advance(
         Date.now() + 86400000 * p.ttl_days,
         r.validUntil ? Date.parse(r.validUntil) : Infinity,
       );
-      if (!Number.isFinite(expiry)) throw new Error('Invalid source expiry date');
+      if (!Number.isFinite(expiry))
+        throw new CatalogueError('Invalid source expiry date.');
       batch.push(
         database(env.DB)
           .insert(schema.pathways)
@@ -237,17 +267,14 @@ async function advance(
     if (batch.length) await atomicBatch(database(env.DB), batch);
     if (next) {
       if (JSON.stringify(next) === p.cursor)
-        throw new Error('Provider repeated a catalogue page');
-      await database(env.DB)
-        .update(schema.visaProviders)
-        .set({ cursor: JSON.stringify(next), leaseUntil: 0 })
-        .where(
-          and(
-            eq(schema.visaProviders.runId, runId),
-            eq(schema.visaProviders.leaseUntil, until),
-          ),
-        )
-        .run();
+        throw new CatalogueError('Provider repeated a catalogue page.');
+      await db.batch([
+        db.update(run).set({ pages: pageCompleted }).where(currentRun),
+        db
+          .update(schema.visaProviders)
+          .set({ cursor: JSON.stringify(next), leaseUntil: 0, lastError: null })
+          .where(providerRun),
+      ]);
     } else {
       const signatures = database(env.DB)
         .select({
@@ -260,8 +287,24 @@ async function advance(
         .from(schema.currentVisaSources)
         .groupBy(schema.currentVisaSources.pathwayId)
         .as('source_versions');
-      await database(env.DB).batch([
-        database(env.DB)
+      await db.batch([
+        ...recordCatalogueChanges(db, p.id, runId, until),
+        db
+          .update(run)
+          .set({
+            status: 'succeeded',
+            pages: pageCompleted,
+            finishedAt: Date.now(),
+            records: db.$count(
+              schema.visaSources,
+              and(
+                eq(schema.visaSources.provider, p.id),
+                eq(schema.visaSources.run, runId),
+              ),
+            ),
+          })
+          .where(currentRun),
+        db
           .update(schema.visaProviders)
           .set({
             activeRun: schema.visaProviders.runId,
@@ -271,13 +314,7 @@ async function advance(
             leaseUntil: 0,
             lastError: null,
           })
-          .where(
-            and(
-              eq(schema.visaProviders.runId, runId),
-              eq(schema.visaProviders.enabled, 1),
-              eq(schema.visaProviders.leaseUntil, until),
-            ),
-          ),
+          .where(providerRun),
         database(env.DB)
           .update(schema.pathways)
           .set({
@@ -318,41 +355,56 @@ async function advance(
           ),
       ]);
     }
-    if (stagedKey && next?.staged !== stagedKey) await env.DOCUMENTS.delete(stagedKey);
-  } catch (e) {
-    if (e.retryable || e.name === 'TimeoutError' || e instanceof TypeError) {
-      await database(env.DB)
-        .update(schema.visaProviders)
-        .set({
-          lastError: 'Provider request delayed. The next scheduled run will retry.',
-          leaseUntil: Date.now() + 60000,
-        })
-        .where(
-          and(
-            eq(schema.visaProviders.id, p.id),
-            eq(schema.visaProviders.runId, runId),
-            eq(schema.visaProviders.leaseUntil, until),
-          ),
-        )
-        .run();
+  } catch (error) {
+    const knownError = error instanceof CatalogueError ? error : null;
+    const reason =
+      knownError?.message ??
+      (error instanceof Error && error.name === 'ZodError'
+        ? 'Provider data did not match the expected catalogue format.'
+        : 'The catalogue import could not complete because of an internal error.');
+    if (!knownError && !(error instanceof Error && error.name === 'ZodError'))
+      console.error('Catalogue import failed', { provider: p.id, runId });
+
+    if (knownError?.retryable) {
+      const retryAt = Date.now() + 60000;
+      await db.batch([
+        db
+          .update(run)
+          .set({
+            status: 'retrying',
+            retries: sql`${run.retries} + 1`,
+            lastRetry: reason,
+            retryAt,
+          })
+          .where(currentRun),
+        db
+          .update(schema.visaProviders)
+          .set({
+            lastError: reason + ' The next scheduled run will retry.',
+            leaseUntil: retryAt,
+          })
+          .where(providerRun),
+      ]);
       return;
     }
-    await database(env.DB)
-      .update(schema.visaProviders)
-      .set({
-        lastError: String(e.message).slice(0, 180),
-        runId: null,
-        cursor: null,
-        leaseUntil: 0,
-      })
-      .where(
-        and(
-          eq(schema.visaProviders.id, p.id),
-          eq(schema.visaProviders.runId, runId),
-          eq(schema.visaProviders.leaseUntil, until),
-        ),
-      )
-      .run();
+    await db.batch([
+      db
+        .update(run)
+        .set({ status: 'failed', reason, finishedAt: Date.now() })
+        .where(currentRun),
+      db
+        .update(schema.visaProviders)
+        .set({ lastError: reason, runId: null, cursor: null, leaseUntil: 0 })
+        .where(providerRun),
+    ]);
+  }
+  if (stagedKey && next?.staged !== stagedKey) {
+    await env.DOCUMENTS.delete(stagedKey).catch(() => {
+      console.error('Could not delete staged catalogue page', {
+        provider: p.id,
+        runId,
+      });
+    });
   }
 }
 

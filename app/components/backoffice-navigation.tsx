@@ -22,6 +22,9 @@ export function BackofficeNavigation({ pathname }: { pathname: string }) {
             {label}
           </NavLink>
         ))}
+      {canOpenPage(session.user, 'providers') && (
+        <NavLink to="/admin/catalogue-runs">Catalogue runs</NavLink>
+      )}
     </nav>
   );
 }

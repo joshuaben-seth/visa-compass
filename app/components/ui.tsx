@@ -377,7 +377,9 @@ export function FileField({
   );
 }
 
-export function JsonForm({
+export function JsonForm<
+  Result extends { error?: string; link?: string } = { error?: string; link?: string },
+>({
   action,
   method = 'POST',
   children,
@@ -392,14 +394,17 @@ export function JsonForm({
   children: ReactNode;
   transform?: (fields: FormData) => unknown;
   className?: string;
-  onSuccess?: () => void;
+  onSuccess?: (
+    result: NonNullable<ReturnType<typeof useFetcher<Result>>['data']>,
+  ) => void;
   id?: string;
   onPending?: (pending: boolean) => void;
 }) {
-  const fetcher = useFetcher<{ error?: string; link?: string }>();
+  const fetcher = useFetcher<Result>();
   useEffect(() => onPending?.(fetcher.state !== 'idle'), [fetcher.state]);
   useEffect(() => {
-    if (fetcher.data && !fetcher.data.error && fetcher.state === 'idle') onSuccess?.();
+    if (fetcher.data && !fetcher.data.error && fetcher.state === 'idle')
+      onSuccess?.(fetcher.data);
   }, [fetcher.data, fetcher.state]);
   return (
     <fetcher.Form

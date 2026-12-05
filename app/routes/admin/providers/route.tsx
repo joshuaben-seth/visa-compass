@@ -10,10 +10,16 @@ import {
   Panel,
   Select,
 } from '@/components/ui.tsx';
+import { catalogueHistoryPath } from '@/routes/admin/catalogue-runs/history.tsx';
 import { Records } from '@/routes/admin/components/tables.tsx';
 import { getProviderSettings } from '@/routes/api/providers/functions/index.ts';
 import { memberResource } from '@/routes/api/shared/resource.ts';
-import { type LoaderFunctionArgs, useLoaderData } from 'react-router';
+import {
+  Link,
+  type LoaderFunctionArgs,
+  useLoaderData,
+  useNavigate,
+} from 'react-router';
 
 export async function loader(args: LoaderFunctionArgs) {
   return memberResource(args, '/api/admin/providers', getProviderSettings);
@@ -25,6 +31,7 @@ const names = Object.fromEntries(
 
 export default function Providers() {
   const result = useLoaderData<typeof loader>();
+  const navigate = useNavigate();
   if (!result) return null;
   const newOffer: Partial<(typeof result.offers)[number]> = {};
   return (
@@ -170,13 +177,28 @@ export default function Providers() {
             </JsonForm>
           </SidePanel>
           {provider.id !== 'opaige' && (
-            <JsonForm
+            <JsonForm<{ error?: string; link?: string; runId?: string }>
               action="/api/admin/providers"
               transform={() => ({ action: 'sync', id: provider.id })}
+              onSuccess={({ runId }) => {
+                void navigate(
+                  runId
+                    ? catalogueHistoryPath + '/' + runId
+                    : catalogueHistoryPath + '?provider=' + provider.id,
+                );
+              }}
             >
-              <Button type="submit" disabled={!provider.enabled}>
-                Refresh catalogue
-              </Button>
+              <div className="row">
+                <Button type="submit" disabled={!provider.enabled}>
+                  Refresh catalogue
+                </Button>
+                <Link
+                  className="button button-outline"
+                  to={catalogueHistoryPath + '?provider=' + provider.id}
+                >
+                  View refresh history
+                </Link>
+              </div>
             </JsonForm>
           )}
         </Panel>

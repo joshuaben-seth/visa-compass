@@ -223,3 +223,45 @@ export const eligibilityProfiles = sqliteTable('eligibility_profiles', {
 export const filingEvents = sqliteTable('filing_events', {
   id: text('id').primaryKey(),
 });
+
+export const catalogueRuns = sqliteTable(
+  'catalogue_runs',
+  {
+    id: text('id').primaryKey(),
+    provider: text('provider')
+      .notNull()
+      .references(() => visaProviders.id),
+    trigger: text('trigger', {
+      enum: ['manual', 'scheduled', 'settings', 'mapping', 'legacy'],
+    }).notNull(),
+    status: text('status', {
+      enum: ['queued', 'running', 'retrying', 'succeeded', 'failed', 'cancelled'],
+    }).notNull(),
+    createdAt: integer('created_at').notNull(),
+    startedAt: integer('started_at'),
+    finishedAt: integer('finished_at'),
+    pages: integer('pages').notNull().default(0),
+    retries: integer('retries').notNull().default(0),
+    lastRetry: text('last_retry'),
+    retryAt: integer('retry_at'),
+    reason: text('reason'),
+    records: integer('records'),
+  },
+  (table) => [index('catalogue_runs_created').on(table.createdAt, table.id)],
+);
+
+export const catalogueRunChanges = sqliteTable(
+  'catalogue_run_changes',
+  {
+    run: text('run')
+      .notNull()
+      .references(() => catalogueRuns.id, { onDelete: 'cascade' }),
+    externalId: text('external_id').notNull(),
+    kind: text('kind', { enum: ['added', 'updated', 'removed'] }).notNull(),
+    pathwayId: text('pathway_id').notNull(),
+    title: text('title').notNull(),
+    country: text('country').notNull(),
+    fields: text('fields', { mode: 'json' }).$type<string[]>().notNull(),
+  },
+  (table) => [primaryKey({ columns: [table.run, table.externalId] })],
+);

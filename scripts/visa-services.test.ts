@@ -102,6 +102,8 @@ test('Two catalogue adapters stage, deduplicate, keep the last good feed and exp
     } as unknown as Env;
     let broken = false;
     let large = false;
+    let revised = false;
+    let providerStatus = 200;
     const product = {
       type: 'visa',
       status: 'ACTIVE',
@@ -118,6 +120,8 @@ test('Two catalogue adapters stage, deduplicate, keep the last good feed and exp
     };
     globalThis.fetch = async (input) => {
       const u = new URL(String(input));
+      if (u.hostname === 'api.joinsherpa.io' && providerStatus !== 200)
+        return new Response('private provider diagnostic', { status: providerStatus });
       if (u.hostname === 'api.joinsherpa.io')
         return Response.json(
           broken
@@ -127,7 +131,12 @@ test('Two catalogue adapters stage, deduplicate, keep the last good feed and exp
                   ...product,
                   productId: 'visa-' + i,
                 }))
-              : [product, { ...product, productId: 'express' }],
+              : revised
+                ? [
+                    { ...product, description: 'Updated documentation.' },
+                    { ...product, productId: 'single-entry' },
+                  ]
+                : [product, { ...product, productId: 'express' }],
         );
       if (u.pathname.endsWith('/meta')) return Response.json({ destinations: ['CA'] });
       if (u.pathname.endsWith('/pathways'))
@@ -190,6 +199,47 @@ test('Two catalogue adapters stage, deduplicate, keep the last good feed and exp
       ).revision,
       original,
     );
+    const latestSherpaRun = () =>
+      db
+        .prepare(
+          "SELECT * FROM catalogue_runs WHERE provider='sherpa' ORDER BY created_at DESC LIMIT 1",
+        )
+        .first<{
+          id: string;
+          status: string;
+          trigger: string;
+          retries: number;
+          last_retry: string | null;
+          reason: string | null;
+        }>();
+    const unchanged = await latestSherpaRun();
+    assert.equal(unchanged?.status, 'succeeded');
+    assert.equal(
+      await db
+        .prepare('SELECT count(*) AS total FROM catalogue_run_changes WHERE run=?')
+        .bind(unchanged?.id)
+        .first<number>('total'),
+      0,
+    );
+    revised = true;
+    await db
+      .prepare("UPDATE visa_providers SET next_import_at=0 WHERE id='sherpa'")
+      .run();
+    await beginImports(env, 'sherpa', true);
+    const updated = await latestSherpaRun();
+    assert.equal(updated?.trigger, 'scheduled');
+    assert.equal(updated?.status, 'succeeded');
+    const changes = await db
+      .prepare(
+        'SELECT external_id, kind, fields FROM catalogue_run_changes WHERE run=? ORDER BY external_id',
+      )
+      .bind(updated?.id)
+      .all();
+    assert.deepEqual(changes.results, [
+      { external_id: 'TR-express', kind: 'removed', fields: '[]' },
+      { external_id: 'TR-single-entry', kind: 'added', fields: '[]' },
+      { external_id: 'TR-visitor-1', kind: 'updated', fields: '["summary"]' },
+    ]);
     const cards = (await (
       await runtime.dispatchFetch('http://localhost/api/pathways')
     ).json()) as any[];
@@ -218,6 +268,23 @@ test('Two catalogue adapters stage, deduplicate, keep the last good feed and exp
       ).n,
       26,
     );
+    providerStatus = 429;
+    await beginImports(env, 'sherpa');
+    const retry = await latestSherpaRun();
+    assert.equal(retry?.status, 'retrying');
+    assert.equal(retry?.retries, 1);
+    assert.match(retry?.last_retry ?? '', /rate limit.*429/);
+    providerStatus = 401;
+    await db.prepare("UPDATE visa_providers SET lease_until=0 WHERE id='sherpa'").run();
+    await advanceImports(env);
+    const rejected = await latestSherpaRun();
+    assert.equal(rejected?.id, retry?.id);
+    assert.equal(rejected?.status, 'failed');
+    assert.match(rejected?.reason ?? '', /rejected the API key.*401/);
+    assert.doesNotMatch(rejected?.reason ?? '', /private provider diagnostic/);
+    await beginImports({ ...env, SHERPA_API_KEY: undefined }, 'sherpa');
+    assert.match((await latestSherpaRun())?.reason ?? '', /API key is missing/);
+    providerStatus = 200;
     broken = true;
     await beginImports(env, 'sherpa');
     assert.ok(
