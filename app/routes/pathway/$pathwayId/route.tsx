@@ -20,6 +20,7 @@ import { createApplication } from '@/routes/api/plans/functions/index.ts';
 import { apiRequest } from '@/routes/api/shared/resource.ts';
 import { SignIn } from '@/routes/sign-in/route.tsx';
 import { factGroups } from '@shared/pathway-facts.ts';
+import { hasPreparationChecklist } from '@shared/preparation.ts';
 import { useEffect, useState } from 'react';
 import {
   Link,
@@ -82,6 +83,8 @@ export default function Pathway() {
   if (error?.gate === 'subscription')
     return <Upgrade error={error} intent={'prepare/' + result.pathway.id} />;
   const p = result.pathway;
+  const checklistAvailable = hasPreparationChecklist(p);
+  const preparationAvailable = checklistAvailable && !p.informationOnly;
   return (
     <>
       <Link className="back" to="/explore">
@@ -119,7 +122,15 @@ export default function Pathway() {
             )}
           </Panel>
           <Panel>
-            <h2>Preparation checklist</h2>
+            <h2>
+              {checklistAvailable ? 'Preparation checklist' : 'Programme guidance'}
+            </h2>
+            {!checklistAvailable && (
+              <p className="muted">
+                A preparation checklist is not available for this pathway yet. Check the
+                official guidance for application requirements.
+              </p>
+            )}
             <ul className="checklist">
               {p.requirements.map((item: import('@shared/types.ts').ChecklistItem) => (
                 <li key={item.id}>
@@ -143,36 +154,48 @@ export default function Pathway() {
         <div className="stack">
           <Panel className="flow">
             <h3>Prepare your application</h3>
-            <p className="muted">
-              Save these steps, add documents, and get updates for this pathway.
-            </p>
-            {session.user ? (
-              <Form method="post" className="flow">
-                {(p.passport_countries?.length || error?.passportChoices) && (
-                  <Field label="Passport country">
-                    <CountryPicker
-                      name="passport"
-                      codes={error?.passportChoices || p.passport_countries}
-                      placeholder="Choose your passport"
-                    />
-                  </Field>
+            <ErrorMessage message={error?.error} />
+            {preparationAvailable ? (
+              <>
+                <p className="muted">
+                  Save these steps, add documents, and get updates for this pathway.
+                </p>
+                {session.user ? (
+                  <Form method="post" className="flow">
+                    {(p.passport_countries?.length || error?.passportChoices) && (
+                      <Field label="Passport country">
+                        <CountryPicker
+                          name="passport"
+                          codes={error?.passportChoices || p.passport_countries}
+                          placeholder="Choose your passport"
+                        />
+                      </Field>
+                    )}
+                    <Button
+                      type="submit"
+                      disabled={navigation.state !== 'idle' || p.informationOnly}
+                    >
+                      Prepare application
+                    </Button>
+                  </Form>
+                ) : (
+                  <Link
+                    className="button"
+                    to="/sign-in"
+                    onClick={() =>
+                      sessionStorage.setItem('vc-return', 'pathway/' + p.id)
+                    }
+                  >
+                    Prepare application
+                  </Link>
                 )}
-                <ErrorMessage message={error?.error} />
-                <Button
-                  type="submit"
-                  disabled={navigation.state !== 'idle' || p.informationOnly}
-                >
-                  Prepare application
-                </Button>
-              </Form>
+              </>
             ) : (
-              <Link
-                className="button"
-                to="/sign-in"
-                onClick={() => sessionStorage.setItem('vc-return', 'pathway/' + p.id)}
-              >
-                Prepare application
-              </Link>
+              <p className="muted">
+                {checklistAvailable
+                  ? 'Preparation is unavailable while this pathway has no current source.'
+                  : 'Preparation will be available when a checklist has been added and reviewed.'}
+              </p>
             )}
           </Panel>
           <Panel className="flow">

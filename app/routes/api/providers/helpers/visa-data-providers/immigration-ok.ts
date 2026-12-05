@@ -110,6 +110,7 @@ export function immigrationRoute(
         ? route.eligibility
         : 'Check the issuing authority’s requirements for your circumstances.',
     requirements: steps,
+    checklistAvailable: steps.length > 0,
     source,
     facts,
     passports: (route.eligibleNationalities ?? []).map(code),

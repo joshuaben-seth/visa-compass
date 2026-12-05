@@ -4,7 +4,10 @@ import {
   openPathway,
   subscribed,
 } from '@/routes/api/billing/helpers/access.ts';
-import { applicationPathway } from '@/routes/api/plans/helpers/applications.ts';
+import {
+  applicationPathway,
+  requirePreparationChecklist,
+} from '@/routes/api/plans/helpers/applications.ts';
 import { applicationPayload } from '@/routes/api/plans/helpers/payloads.ts';
 import { HttpError, json } from '@/routes/api/shared/http.ts';
 import { endpoint, identifier, payload } from '@/routes/api/shared/index.ts';
@@ -27,6 +30,8 @@ export const createApplication = endpoint(
       )
       .get();
     if (previous) return json(previous);
+    const { pathway } = await openPathway(env, user, pathwayId);
+    requirePreparationChecklist(pathway);
     const paid = await subscribed(env, user);
     const limitError = () =>
       Object.assign(
@@ -42,12 +47,6 @@ export const createApplication = endpoint(
         .get())
     )
       throw limitError();
-    const { pathway } = await openPathway(env, user, pathwayId);
-    if (pathway.informationOnly)
-      throw new HttpError(
-        409,
-        'This pathway is currently available for information only.',
-      );
     const id = crypto.randomUUID();
     const [insertion] = await database(env.DB).batch([
       database(env.DB)

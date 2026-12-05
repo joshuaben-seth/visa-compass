@@ -61,6 +61,7 @@ export function govUkRoutes(input: unknown, purpose: string): VisaRecord[] {
             source,
           },
         ],
+        checklistAvailable: false,
         source,
         facts: {},
         passports: [],

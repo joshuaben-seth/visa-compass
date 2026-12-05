@@ -105,6 +105,7 @@ export function nomadTerminalRoutes(input: unknown): VisaRecord[] {
           },
         ],
         source,
+        checklistAvailable: false,
         facts: {},
         passports: [],
         residences: [],

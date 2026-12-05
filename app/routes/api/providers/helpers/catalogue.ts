@@ -2,6 +2,8 @@ import { providerDefinitions } from '@shared/visa-providers.ts';
 import { createCatalogueProvider } from './visa-data-providers/index.ts';
 import { CatalogueError } from './visa-data-providers/catalogue-error.ts';
 import { catalogueIdentity } from './catalogue-identity.ts';
+import { selectCatalogueSource, sourceHasChecklist } from './catalogue-selection.ts';
+import { hasPreparationChecklist } from '@shared/preparation.ts';
 import {
   insertCatalogueRun,
   ownsCatalogueLease,
@@ -463,41 +465,48 @@ export async function enrichPathway(
     expires: s.expires,
     active: !!s.enabled,
   }));
-  if (pathway.imported && !pathway.editor_override && variants.length) {
-    const current = variants.some((v) => v.active)
-      ? variants.filter((v) => v.active)
-      : variants;
-    const suitable = current.filter(
-      (v) =>
-        (!applicant.passport ||
-          !v.passports.length ||
-          v.passports.includes(String(applicant.passport))) &&
-        (!applicant.residence ||
-          !v.residences?.length ||
-          v.residences.includes(String(applicant.residence))),
+  let checklistAvailable = hasPreparationChecklist({
+    requirements: pathway.requirements,
+  });
+  if (pathway.imported && !pathway.editor_override) {
+    const selected = selectCatalogueSource(variants, applicant);
+    const r =
+      selected ??
+      selectCatalogueSource(
+        variants.map((variant) => ({ ...variant, active: true })),
+        {},
+      );
+    checklistAvailable = Boolean(selected && sourceHasChecklist(selected));
+    const checklistSources = variants.filter(
+      (variant) => variant.active && sourceHasChecklist(variant),
     );
-    const r = suitable[0] || current[0];
-    Object.assign(pathway, {
-      title: r.title,
-      summary: r.summary,
-      source: r.source,
-      sourceVersion: r.version,
-      rules: r.rules,
-      feeLines: r.feeLines,
-      residences: r.residences,
-      eligibility: r.eligibility,
-      timing: r.timing,
-      fees: r.fees,
-      facts: r.facts,
-      reviewed_on: (r.checked ?? '').slice(0, 10),
-      requirements: r.requirements,
-      passport_countries: current.some((v) => !v.passports.length)
-        ? []
-        : [...new Set(current.flatMap((v) => v.passports))],
-    });
+    const passportSources = checklistSources.length
+      ? checklistSources
+      : variants.filter((variant) => variant.active);
+    if (r) {
+      Object.assign(pathway, {
+        title: r.title,
+        summary: r.summary,
+        source: r.source,
+        sourceVersion: r.version,
+        rules: r.rules,
+        feeLines: r.feeLines,
+        residences: r.residences,
+        eligibility: r.eligibility,
+        timing: r.timing,
+        fees: r.fees,
+        facts: r.facts,
+        reviewed_on: (r.checked ?? '').slice(0, 10),
+        requirements: r.requirements,
+        passport_countries: passportSources.some((variant) => !variant.passports.length)
+          ? []
+          : [...new Set(passportSources.flatMap((variant) => variant.passports))],
+      });
+    }
   }
   return {
     ...pathway,
+    checklistAvailable,
     informationOnly: Boolean(pathway.imported && !variants.some((v) => v.active)),
     variants: variants.map(
       ({ provider, checked, expires, retail, variant, passports }) => ({
