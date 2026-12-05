@@ -27,6 +27,9 @@ export default function AdminLayout() {
                 {label}
               </NavLink>
             ))}
+          {canOpenPage(session.user, 'providers') && (
+            <NavLink to="/admin/catalogue-runs">Catalogue runs</NavLink>
+          )}
         </nav>
       )}
       <Outlet />

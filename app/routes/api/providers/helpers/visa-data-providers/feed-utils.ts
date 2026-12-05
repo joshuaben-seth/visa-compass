@@ -1,3 +1,4 @@
+import { CatalogueError } from './catalogue-error.ts';
 import countries from '@shared/countries.json';
 import isoCountries from 'i18n-iso-countries/index.js';
 import type { FeedResponse } from './feed-schemas.ts';
@@ -16,7 +17,7 @@ export const code = (value: unknown) => {
   ).toUpperCase();
   const iso = raw.length === 3 ? isoCountries.alpha3ToAlpha2(raw) : raw;
   if (!iso || !names.has(iso))
-    throw new Error('Unrecognised country code in the catalogue');
+    throw new CatalogueError('Unrecognised country code in the catalogue');
   return iso;
 };
 
@@ -31,7 +32,7 @@ export const list = (data: unknown, key: string): unknown[] => {
     ? data
     : (object[key] ?? nested[key] ?? object.data);
   if (!Array.isArray(entries))
-    throw new Error('Provider response did not contain ' + key);
+    throw new CatalogueError('Provider response did not contain ' + key);
   return entries;
 };
 
@@ -46,7 +47,7 @@ export function secureSource(value: unknown) {
 
 export function required(value: unknown, label: string) {
   if (typeof value !== 'string' || !value.trim())
-    throw new Error('Missing provider ' + label);
+    throw new CatalogueError('Missing provider ' + label);
   return value.trim();
 }
 
@@ -56,9 +57,6 @@ export async function get(url: string, headers: HeadersInit) {
     redirect: 'error',
     signal: AbortSignal.timeout(15000),
   });
-  if (!response.ok)
-    throw Object.assign(new Error('Provider request returned ' + response.status), {
-      retryable: response.status === 429 || response.status >= 500,
-    });
+  if (!response.ok) throw CatalogueError.response(response.status, true);
   return response.json<FeedResponse>();
 }
