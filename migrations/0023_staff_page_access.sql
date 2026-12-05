@@ -1,0 +1,2 @@
+ALTER TABLE backoffice_admins ADD COLUMN pages TEXT NOT NULL DEFAULT '[]';
+ALTER TABLE staff_invites ADD COLUMN pages TEXT NOT NULL DEFAULT '[]';

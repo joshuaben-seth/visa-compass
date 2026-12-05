@@ -1,0 +1,10 @@
+{
+  "accountId": "686d0de0cefe9bb783bca48c0d6abd84",
+  "name": "visa-compass",
+  "databaseId": "bd637693-4f5a-4853-89fa-951c62b77b98",
+  "bucket": "visa-compass-documents",
+  "origin": "https://visacompass.app",
+  "compatibilityDate": "2026-11-22",
+  "cleanupCron": "17 3 * * *",
+  "billingCron": "*/5 * * * *"
+}

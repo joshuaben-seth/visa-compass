@@ -1,0 +1,15 @@
+{
+  "id": "/",
+  "name": "VisaCompass",
+  "short_name": "VisaCompass",
+  "description": "Explore visa pathways and prepare for your next move.",
+  "start_url": "/#/",
+  "scope": "/",
+  "display": "standalone",
+  "background_color": "#F5EBDC",
+  "theme_color": "#F5EBDC",
+  "icons": [
+    {"src": "/icon-192.png", "sizes": "192x192", "type": "image/png", "purpose": "any"},
+    {"src": "/icon-512.png", "sizes": "512x512", "type": "image/png", "purpose": "any maskable"}
+  ]
+}

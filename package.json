@@ -1,0 +1,36 @@
+{
+  "name": "visa-compass",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "packageManager": "pnpm@10.17.0",
+  "engines": {
+    "node": ">=22"
+  },
+  "scripts": {
+    "build": "node --import tsx scripts/build.ts",
+    "dev": "node --import tsx scripts/dev.ts",
+    "check": "tsc && tsc -p tsconfig.worker.json && tsc -p tsconfig.sw.json && tsc -p tsconfig.tools.json && node --import tsx scripts/check.ts",
+    "test": "pnpm run build && node --import tsx --test scripts/*.test.ts",
+    "deploy": "node --import tsx scripts/deploy.ts"
+  },
+  "dependencies": {
+    "@simplewebauthn/browser": "13.3.0",
+    "@simplewebauthn/server": "13.3.0",
+    "franc-min": "6.2.0",
+    "i18n-iso-countries": "^7.14.0",
+    "jose": "6.2.12",
+    "lucide": "1.83.0",
+    "pdf-lib": "^1.17.1",
+    "pdfjs-dist": "^6.5.438"
+  },
+  "devDependencies": {
+    "@cloudflare/workers-types": "^4.20260702.1",
+    "@levischuck/tiny-cbor": "0.2.11",
+    "@types/node": "^22.20.7",
+    "esbuild": "0.28.2",
+    "miniflare": "4.20260310.0",
+    "tsx": "^4.23.15",
+    "typescript": "5.9.3"
+  }
+}
