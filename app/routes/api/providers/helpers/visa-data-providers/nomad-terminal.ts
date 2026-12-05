@@ -121,7 +121,7 @@ export class NomadTerminal implements VisaCatalogueProvider {
   async page(_input: FeedCursor): Promise<FeedPage> {
     const response = await fetch(nomadFeedUrl, {
       headers: { Accept: 'application/json' },
-      redirect: 'error',
+      redirect: 'manual',
       signal: AbortSignal.timeout(15000),
     });
     if (!response.ok) throw CatalogueError.response(response.status);

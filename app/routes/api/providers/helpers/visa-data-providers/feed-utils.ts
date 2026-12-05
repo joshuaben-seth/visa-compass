@@ -54,7 +54,7 @@ export function required(value: unknown, label: string) {
 export async function get(url: string, headers: HeadersInit) {
   const response = await fetch(url, {
     headers,
-    redirect: 'error',
+    redirect: 'manual',
     signal: AbortSignal.timeout(15000),
   });
   if (!response.ok) throw CatalogueError.response(response.status, true);
