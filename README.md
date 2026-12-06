@@ -18,7 +18,7 @@ For a local walkthrough, run the following command and open the loopback address
 pnpm dev
 ```
 
-First-time visitors can answer four optional questions about purpose, destinations, timing and preparation budget. Finishing applies purpose and destination to Explore. Skip quiz opens the directory immediately. Quick quiz reopens the questions, and staff can see aggregate answers in Backoffice under Quiz insights.
+First-time visitors can answer four optional questions about purpose, destinations, timing and preparation budget. Finishing applies purpose and destination to Explore. Skip quiz opens the directory immediately. Open Profile, then Edit preferences to revisit the answers and explore matching pathways. Staff can see aggregate answers in Backoffice under Quiz insights.
 
 On Explore, open Destination to search and select countries by name and flag. Choose a Purpose to narrow the matches. Clear filters resets the directory. Open two different pathways, then click a third to see signup. Sign in with Google or enter the six-digit code delivered to your email. The free account starts with three pathway views in a rolling 24 hours and one application. Open `/backoffice` and sign in with an authorized email. Under Team, the owner can add an email directly, create an invitation, or remove an administrator. The backend checks the current grant on each staff request. Staff who used the old preview must sign in again, and the owner must grant access to any returning delegates. In Billing, publish a default price using country `*` and currency `USD`, then add or preview individual markets. Local data persists in `.wrangler/state`. Use the same browser origin for the whole walkthrough.
 

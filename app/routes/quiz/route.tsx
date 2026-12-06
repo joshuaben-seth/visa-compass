@@ -22,6 +22,11 @@ export async function loader(args: LoaderFunctionArgs) {
 export async function action(args: ActionFunctionArgs) {
   const fields = await args.request.formData();
   const params = new URLSearchParams();
+  const headers = new Headers();
+  headers.append(
+    'Set-Cookie',
+    'vc-welcome-quiz=1; Path=/; SameSite=Lax; Max-Age=31536000',
+  );
   if (fields.get('intent') !== 'skip') {
     const answers = {
       purpose: fields.get('purpose') || null,
@@ -38,15 +43,17 @@ export async function action(args: ActionFunctionArgs) {
       answers,
     );
     if (!response.ok) return await response.json();
+    for (const cookie of response.headers.getSetCookie())
+      headers.append('Set-Cookie', cookie);
+    if (fields.get('intent') === 'preferences')
+      return redirect('/profile/preferences?saved=1', { headers });
     if (answers.purpose && answers.purpose !== 'unsure')
       params.set('purpose', String(answers.purpose));
     for (const code of answers.countries)
       if (code !== 'unsure') params.append('country', String(code));
   }
   return redirect('/explore' + (params.size ? '?' + params : ''), {
-    headers: {
-      'Set-Cookie': 'vc-welcome-quiz=1; Path=/; SameSite=Lax; Max-Age=31536000',
-    },
+    headers,
   });
 }
 

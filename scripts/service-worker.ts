@@ -4,7 +4,9 @@ import { readdir, readFile, writeFile } from 'node:fs/promises';
 
 const paths = (await readdir('build/client', { recursive: true })).filter(
   (path) =>
-    !path.startsWith('.') && /\.(?:js|css|woff2|png|svg|webmanifest)$/.test(path),
+    !path.startsWith('.') &&
+    !path.startsWith('flags/') &&
+    /\.(?:js|css|woff2|png|svg|webmanifest)$/.test(path),
 );
 
 const buildId = createHash('sha256');

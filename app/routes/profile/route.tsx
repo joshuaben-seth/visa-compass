@@ -94,7 +94,24 @@ export default function Profile() {
   const error = useActionData<typeof action>() as { error?: string } | undefined;
   const [editing, setEditing] = useState(false);
   const [addingPassport, setAddingPassport] = useState(false);
-  if (!result) return <SignIn title="Sign in to see your profile" />;
+  const preferencesPanel = (
+    <Panel className="flow">
+      <h2>Pathway preferences</h2>
+      <p className="muted">
+        Choose your destinations, purpose, timing and preparation budget.
+      </p>
+      <Link className="source" to="/profile/preferences">
+        Edit preferences
+      </Link>
+    </Panel>
+  );
+  if (!result)
+    return (
+      <div className="stack">
+        <SignIn title="Sign in to see your profile" />
+        {preferencesPanel}
+      </div>
+    );
   const { profile, billing, matches } = result;
   const plans = result.plans ?? [];
   const initials = profile.name
@@ -337,6 +354,7 @@ export default function Profile() {
           </section>
         </div>
       </div>
+      {preferencesPanel}
       <MatchesPanel result={matches} />
       <Panel className="flow">
         <h2>Account</h2>
