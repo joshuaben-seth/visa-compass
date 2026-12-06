@@ -1,5 +1,4 @@
 import { useLocation } from 'react-router';
-import { Icon } from './icon.tsx';
 
 function helpUrl(path: string, title?: string) {
   const context = [
@@ -46,8 +45,8 @@ export function WhatsAppHelp({
 
 export function WhatsAppHelpdesk() {
   return (
-    <WhatsAppHelp className="icon-button whatsapp-help">
-      <Icon name="help" />
+    <WhatsAppHelp className="whatsapp-help">
+      <img src="/whatsapp.svg" width="60" height="60" alt="" />
     </WhatsAppHelp>
   );
 }

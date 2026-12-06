@@ -1,4 +1,3 @@
-import { pathwayOverview } from '@shared/pathway-overview.ts';
 import {
   endpoint,
   json,
@@ -12,6 +11,7 @@ import {
   currentVisaSources,
   directoryVersion,
   visaSources,
+  pathways,
   visiblePathways,
 } from '@db/schema.ts';
 import type { PathwayCard } from '@shared/types.ts';
@@ -36,12 +36,12 @@ export const listPathways = endpoint(
       .where(eq(directoryVersion.id, 1));
     const version = (await versionQuery.get())?.token ?? '';
     const headers = {
-      ETag: '"cards3.' + version + '"',
+      ETag: '"cards4.' + version + '"',
       'Cache-Control': 'private, no-cache',
     };
     if (matchesETag(request, headers.ETag)) return notModified(headers);
     const cacheKey = (token: string) =>
-      new URL('/api/pathways?cards=v3.' + token, new URL(request.url).origin);
+      new URL('/api/pathways?cards=v4.' + token, new URL(request.url).origin);
     const cached = await caches.default
       .match(cacheKey(version))
       .catch((): undefined => undefined);
@@ -112,10 +112,7 @@ export const listPathways = endpoint(
             sql<string>`coalesce(json_extract(${chosen.payload},'$.summary'),${visiblePathways.summary})`.as(
               'summary',
             ),
-          facts:
-            sql<string>`coalesce(json_extract(${chosen.payload},'$.facts'),${visiblePathways.facts})`.as(
-              'facts',
-            ),
+          overview: pathways.directoryOverview,
           image_id: visiblePathways.imageId,
           passport_countries:
             sql<string>`CASE WHEN ${visiblePathways.imported}=0 OR ${visiblePathways.editorOverride} THEN ${visiblePathways.passportCountries} WHEN ${unrestricted} THEN '[]' ELSE ${eligiblePassports} END`.as(
@@ -123,6 +120,7 @@ export const listPathways = endpoint(
             ),
         })
         .from(visiblePathways)
+        .innerJoin(pathways, eq(pathways.id, visiblePathways.id))
         .leftJoin(
           chosen,
           eq(
@@ -134,20 +132,16 @@ export const listPathways = endpoint(
     ]);
     const token = state[0]?.token ?? version;
     const response = json(
-      cards.map(({ facts, ...card }) => ({
+      cards.map(({ overview, ...card }) => ({
         ...card,
-        overview: pathwayOverview(
-          card.country,
-          card.category,
-          JSON.parse(facts || '{}') as Record<string, string | number>,
-        ),
+        overview: overview?.text,
         passport_countries: JSON.parse(card.passport_countries) as string[],
       })),
       { headers: { 'Cache-Control': 'public, max-age=86400' } },
     );
     ctx.waitUntil(caches.default.put(cacheKey(token), response.clone()));
     response.headers.set('Cache-Control', headers['Cache-Control']);
-    response.headers.set('ETag', '"cards3.' + token + '"');
+    response.headers.set('ETag', '"cards4.' + token + '"');
     return response;
   },
 );

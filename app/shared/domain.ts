@@ -11,7 +11,7 @@ import type { ChecklistItem } from './types.ts';
 
 export type PathwayRecord = Omit<
   InferSelectModel<typeof pathways, { dbColumnNames: true }>,
-  'publication_review'
+  'publication_review' | 'directory_overview'
 >;
 export type DocumentRecord = InferSelectModel<
   typeof documents,

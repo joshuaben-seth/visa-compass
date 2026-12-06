@@ -54,6 +54,11 @@ export const pathways = sqliteTable(
       .notNull()
       .default(sql`(0)`),
     importVersion: text('import_version'),
+    directoryOverview: text('directory_overview', { mode: 'json' }).$type<{
+      text?: string;
+      version: string;
+      nextAt: number;
+    }>(),
     publicationReview: text('publication_review', {
       mode: 'json',
     }).$type<PublicationReview>(),

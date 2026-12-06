@@ -1,5 +1,4 @@
 import {
-  MessageCircle,
   ArrowLeft,
   ArrowRight,
   Bell,
@@ -18,7 +17,6 @@ import {
 } from 'lucide-react';
 
 const icons = {
-  help: MessageCircle,
   edit: Pencil,
   trash: Trash2,
   close: X,
