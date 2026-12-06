@@ -1,9 +1,23 @@
+import { useState } from 'react';
+import { Button } from '@/components/ui.tsx';
 import { Link } from 'react-router';
 import type { PathwayCard } from '@shared/types.ts';
 import { CountryPrint } from '@/components/pathway-card.tsx';
 import { Icon } from '@/components/icon.tsx';
 
 export function DestinationResults({ pathways }: { pathways: PathwayCard[] }) {
+  const [collapsedCountries, setCollapsedCountries] = useState<Set<string>>(
+    () => new Set(),
+  );
+  function toggleCountry(code: string) {
+    setCollapsedCountries((current) => {
+      const next = new Set(current);
+      if (next.has(code)) next.delete(code);
+      else next.add(code);
+      return next;
+    });
+  }
+
   const groups = new Map<string, PathwayCard[]>();
   for (const pathway of pathways) {
     const group = groups.get(pathway.country_code);
@@ -14,6 +28,8 @@ export function DestinationResults({ pathways }: { pathways: PathwayCard[] }) {
   return (
     <div id="results" className="destination-results">
       {Array.from(groups, ([code, routes]) => {
+        const expanded = !collapsedCountries.has(code);
+        const panelId = 'destination-routes-' + code;
         const first = routes[0];
         const sharedSummary =
           routes.length > 1 && routes.every((route) => route.summary === first.summary)
@@ -23,25 +39,34 @@ export function DestinationResults({ pathways }: { pathways: PathwayCard[] }) {
         return (
           <section
             className={'destination-group' + (routes.length > 1 ? ' many-routes' : '')}
+            data-collapsed={!expanded || undefined}
             key={code}
             aria-labelledby={'destination-' + code}
           >
             <div className="destination-cover">
               <h2 id={'destination-' + code}>
-                <img
-                  className="destination-flag"
-                  src={'/flags/' + code.toLowerCase() + '.svg'}
-                  width="32"
-                  height="32"
-                  alt=""
-                />
-                {first.country}
+                <Button
+                  className="destination-toggle"
+                  aria-expanded={expanded}
+                  aria-controls={panelId}
+                  onClick={() => toggleCountry(code)}
+                >
+                  <img
+                    className="destination-flag"
+                    src={'/flags/' + code.toLowerCase() + '.svg'}
+                    width="32"
+                    height="32"
+                    alt=""
+                  />
+                  <span>{first.country}</span>
+                  <Icon name="down" />
+                </Button>
               </h2>
-              {hasPrint && (
+              {expanded && hasPrint && (
                 <CountryPrint pathway={first} className="destination-print" lazy />
               )}
             </div>
-            <div>
+            <div id={panelId} hidden={!expanded}>
               {sharedSummary && <p className="destination-summary">{sharedSummary}</p>}
               <ul className="destination-routes">
                 {routes.map((route) => (
