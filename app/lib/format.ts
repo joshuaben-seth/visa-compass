@@ -21,3 +21,12 @@ export function formatSize(bytes: number): string {
     ? Math.max(1, Math.round(bytes / 1024)) + ' KB'
     : (bytes / (1024 * 1024)).toFixed(1) + ' MB';
 }
+
+export function formatCurrency(amount: string | number, currency: string): string {
+  return new Intl.NumberFormat('en-NG', {
+    style: 'currency',
+    currency,
+    currencyDisplay: 'symbol',
+    useGrouping: true,
+  }).format(Number(amount));
+}

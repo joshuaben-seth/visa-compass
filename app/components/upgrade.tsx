@@ -1,3 +1,4 @@
+import { formatCurrency } from '@/lib/format.ts';
 import { LoadingRegion } from './loading-region.tsx';
 import type { quote } from '@/routes/api/billing/helpers/subscriptions.ts';
 import { CheckoutButton } from '@/routes/plan/$planId/components/services.tsx';
@@ -75,10 +76,8 @@ export function Upgrade({
             {price ? (
               <div className="upgrade-checkout">
                 <p>
-                  <strong>
-                    {price.currency} {price.amount}
-                  </strong>{' '}
-                  / month
+                  <strong>{formatCurrency(price.amount, price.currency)}</strong> /
+                  month
                 </p>
                 <CheckoutButton
                   action="/api/billing/checkout"

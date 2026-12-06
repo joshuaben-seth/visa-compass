@@ -1,3 +1,4 @@
+import { formatCurrency } from '@/lib/format.ts';
 import { LoadingRegion } from '@/components/loading-region.tsx';
 import { CountryPicker, countryName } from '@/components/countries.ts';
 import { FormDialog } from '@/components/form-dialog.tsx';
@@ -50,9 +51,7 @@ export default function Billing() {
                     ? 'Global default'
                     : countryName(price.country)}
                 </strong>
-                <span>
-                  {price.currency} {price.amount} / month
-                </span>
+                <span>{formatCurrency(price.amount, price.currency)} / month</span>
               </li>
             ))}
           </ul>
@@ -129,10 +128,10 @@ export default function Billing() {
             >
               <output aria-live="polite">
                 {preview.data?.price
-                  ? preview.data.price.currency +
-                    ' ' +
-                    preview.data.price.amount +
-                    ' per month'
+                  ? formatCurrency(
+                      preview.data.price.amount,
+                      preview.data.price.currency,
+                    ) + ' per month'
                   : preview.data?.error}
               </output>
             </LoadingRegion>
