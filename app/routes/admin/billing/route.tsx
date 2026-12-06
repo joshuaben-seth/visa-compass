@@ -1,3 +1,4 @@
+import { LoadingRegion } from '@/components/loading-region.tsx';
 import { CountryPicker, countryName } from '@/components/countries.ts';
 import { FormDialog } from '@/components/form-dialog.tsx';
 import { Button, Field, Input, Modal, Panel, Select } from '@/components/ui.tsx';
@@ -35,22 +36,30 @@ export default function Billing() {
           <Button onClick={() => setDialog('price')}>Set price</Button>
         </div>
       </div>
-      {prices.length ? (
-        <ul className="files">
-          {prices.map((price) => (
-            <li key={price.country} className="row between">
-              <strong>
-                {price.country === '*' ? 'Global default' : countryName(price.country)}
-              </strong>
-              <span>
-                {price.currency} {price.amount} / month
-              </span>
-            </li>
-          ))}
-        </ul>
-      ) : (
-        <p className="muted">No monthly prices published yet.</p>
-      )}
+      <LoadingRegion
+        label="Updating monthly prices"
+        sources={[{ path: '/api/admin/billing/prices' }]}
+        variant="rows"
+      >
+        {prices.length ? (
+          <ul className="files">
+            {prices.map((price) => (
+              <li key={price.country} className="row between">
+                <strong>
+                  {price.country === '*'
+                    ? 'Global default'
+                    : countryName(price.country)}
+                </strong>
+                <span>
+                  {price.currency} {price.amount} / month
+                </span>
+              </li>
+            ))}
+          </ul>
+        ) : (
+          <p className="muted">No monthly prices published yet.</p>
+        )}
+      </LoadingRegion>
       {dialog === 'price' && (
         <FormDialog
           title="Set monthly price"
@@ -112,15 +121,28 @@ export default function Billing() {
                 placeholder="Choose a country"
               />
             </Field>
-            <output aria-live="polite">
-              {preview.data?.price
-                ? preview.data.price.currency +
-                  ' ' +
-                  preview.data.price.amount +
-                  ' per month'
-                : preview.data?.error}
-            </output>
-            <Button type="submit">Preview price</Button>
+            <LoadingRegion
+              label="Loading price preview"
+              variant="lines"
+              count={1}
+              busy={preview.state !== 'idle'}
+            >
+              <output aria-live="polite">
+                {preview.data?.price
+                  ? preview.data.price.currency +
+                    ' ' +
+                    preview.data.price.amount +
+                    ' per month'
+                  : preview.data?.error}
+              </output>
+            </LoadingRegion>
+            <Button
+              type="submit"
+              disabled={preview.state !== 'idle'}
+              aria-busy={preview.state !== 'idle'}
+            >
+              Preview price
+            </Button>
           </preview.Form>
         </Modal>
       )}

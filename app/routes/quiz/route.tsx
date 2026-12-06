@@ -1,3 +1,4 @@
+import { PendingForm as Form } from '@/components/ui.tsx';
 import { CountryPicker } from '@/components/countries.ts';
 import { Button, ErrorMessage, Field, RadioChoice } from '@/components/ui.tsx';
 import { listPathways } from '@/routes/api/pathways/functions/index.ts';
@@ -5,7 +6,6 @@ import { saveWelcomeQuiz } from '@/routes/api/quiz/functions/index.ts';
 import { apiRequest, resource } from '@/routes/api/shared/resource.ts';
 import { useEffect, useRef, useState } from 'react';
 import {
-  Form,
   redirect,
   useActionData,
   useLoaderData,

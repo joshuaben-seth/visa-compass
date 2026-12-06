@@ -1,3 +1,4 @@
+import { PendingForm as Form } from '@/components/ui.tsx';
 import { Button, Field, Panel, Select } from '@/components/ui.tsx';
 import { formatDate } from '@/lib/format.ts';
 import { DataTable } from '@/routes/admin/components/tables.tsx';
@@ -9,7 +10,6 @@ import { memberResource } from '@/routes/api/shared/resource.ts';
 import { staffPages } from '@shared/staff-pages.ts';
 import {
   type LoaderFunctionArgs,
-  Form,
   Link,
   useLoaderData,
   useSearchParams,

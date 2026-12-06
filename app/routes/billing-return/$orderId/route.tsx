@@ -1,3 +1,4 @@
+import { Skeleton } from '@/components/skeleton.tsx';
 import { PageHead } from '@/components/ui.tsx';
 import { getBillingStatus } from '@/routes/api/billing/functions/index.ts';
 import { memberResource } from '@/routes/api/shared/resource.ts';
@@ -40,6 +41,7 @@ export default function BillingReturn() {
         title="Confirming payment"
         description="Your application will open when Bachs confirms the payment."
       />
+      <Skeleton label="Waiting for payment confirmation" variant="lines" count={2} />
       <Link className="button" to="/plans">
         Open applications
       </Link>

@@ -1,3 +1,5 @@
+import { PendingForm as Form } from '@/components/ui.tsx';
+import { LoadingRegion } from '@/components/loading-region.tsx';
 import { CountryPicker, countryName } from '@/components/countries.ts';
 import { FormDialog } from '@/components/form-dialog.tsx';
 import { Icon } from '@/components/icon.tsx';
@@ -30,7 +32,6 @@ import {
 import { ServicePanel } from '@/routes/plan/$planId/components/services.tsx';
 import { useState } from 'react';
 import {
-  Form,
   Link,
   data,
   redirect,
@@ -117,6 +118,7 @@ function Check({
       label={item.label}
       checked={fetcher.formData ? fetcher.formData.get('complete') === 'true' : checked}
       disabled={disabled || fetcher.state !== 'idle'}
+      aria-busy={fetcher.state !== 'idle'}
       onChange={(e) =>
         fetcher.submit(
           { complete: e.target.checked },
@@ -185,90 +187,127 @@ export default function Application() {
           )}
           <Panel>
             <h2>Application checklist</h2>
-            <ul className="checklist tasks">
-              {pathway.requirements.map((item) => (
-                <li key={item.id}>
-                  <div className="task-heading">
-                    <Check
-                      planId={plan.id}
-                      item={item}
-                      checked={completed.includes(item.id)}
-                      disabled={!editable}
-                    />
-                    {editable && (
-                      <div className="task-tools">
-                        {item.document && (
+            <LoadingRegion
+              label="Refreshing application checklist"
+              variant="checklist"
+              sources={[{ path: '/api/plans/' + plan.id + '/refresh' }]}
+            >
+              <ul className="checklist tasks">
+                {pathway.requirements.map((item) => (
+                  <li key={item.id}>
+                    <div className="task-heading">
+                      <Check
+                        planId={plan.id}
+                        item={item}
+                        checked={completed.includes(item.id)}
+                        disabled={!editable}
+                      />
+                      {editable && (
+                        <div className="task-tools">
+                          {item.document && (
+                            <Button
+                              className="text-action"
+                              onClick={() => setUpload(item)}
+                            >
+                              Add document
+                            </Button>
+                          )}
                           <Button
                             className="text-action"
-                            onClick={() => setUpload(item)}
+                            onClick={() => setEditingNote(item.id)}
                           >
-                            Add document
+                            {notes?.[item.id] ? 'Edit note' : 'Add note'}
                           </Button>
-                        )}
-                        <Button
-                          className="text-action"
-                          onClick={() => setEditingNote(item.id)}
+                        </div>
+                      )}
+                    </div>
+
+                    <div className="task-content">
+                      <p className="muted">{item.detail}</p>
+                      {item.source && (
+                        <a
+                          className="source"
+                          href={item.source}
+                          target="_blank"
+                          rel="noreferrer"
                         >
-                          {notes?.[item.id] ? 'Edit note' : 'Add note'}
-                        </Button>
-                      </div>
-                    )}
-                  </div>
-                  <div className="task-content">
-                    <p className="muted">{item.detail}</p>
-                    {item.source && (
-                      <a
-                        className="source"
-                        href={item.source}
-                        target="_blank"
-                        rel="noreferrer"
+                          Official guidance
+                        </a>
+                      )}
+                      {item.passport_countries?.length ? (
+                        <p className="muted">
+                          For passports from{' '}
+                          {item.passport_countries.map(countryName).join(', ')}.
+                        </p>
+                      ) : null}
+                      <LoadingRegion
+                        label={'Updating documents for ' + item.label}
+                        variant="rows"
+                        count={1}
+                        sources={[
+                          { path: '/plan/' + plan.id, values: { itemId: item.id } },
+                          { path: '/api/plans/' + plan.id + '/documents/' + item.id },
+                        ]}
                       >
-                        Official guidance
-                      </a>
-                    )}
-                    {item.passport_countries?.length ? (
-                      <p className="muted">
-                        For passports from{' '}
-                        {item.passport_countries.map(countryName).join(', ')}.
-                      </p>
-                    ) : null}
-                    {documents.filter((d) => d.item_id === item.id).length > 0 && (
-                      <ul className="files">
-                        {documents
-                          .filter((d) => d.item_id === item.id)
-                          .map((file) => (
-                            <li key={file.id}>
-                              <DocumentLink file={file} />
-                              <p className="muted">
-                                {Math.max(1, Math.ceil(file.size / 1024))} KB
-                              </p>
-                            </li>
-                          ))}
-                      </ul>
-                    )}
-                    {notes?.[item.id] && (
-                      <p className="step-note note-text" translate="no">
-                        {notes[item.id]}
-                      </p>
-                    )}
-                  </div>
-                </li>
-              ))}
-            </ul>
+                        {documents.filter((d) => d.item_id === item.id).length > 0 && (
+                          <ul className="files">
+                            {documents
+                              .filter((d) => d.item_id === item.id)
+                              .map((file) => (
+                                <li key={file.id}>
+                                  <DocumentLink file={file} />
+                                  <p className="muted">
+                                    {Math.max(1, Math.ceil(file.size / 1024))} KB
+                                  </p>
+                                </li>
+                              ))}
+                          </ul>
+                        )}
+                      </LoadingRegion>
+                      <LoadingRegion
+                        label={'Saving note for ' + item.label}
+                        variant="lines"
+                        count={2}
+                        sources={[
+                          {
+                            path: '/api/plans/' + plan.id + '/notes/' + item.id,
+                            exact: true,
+                          },
+                        ]}
+                      >
+                        {notes?.[item.id] && (
+                          <p className="step-note note-text" translate="no">
+                            {notes[item.id]}
+                          </p>
+                        )}
+                      </LoadingRegion>
+                    </div>
+                  </li>
+                ))}
+              </ul>
+            </LoadingRegion>
           </Panel>
         </div>
         <div className="stack">
           <Panel className="flow">
             <h3>Application notes</h3>
-            {plan.note ? (
-              <p className="note-text" translate="no">
-                {plan.note}
-              </p>
-            ) : (
-              <p className="muted">
-                Keep dates, questions and other details for this application here.
-              </p>
-            )}
+            <LoadingRegion
+              label="Updating application notes"
+              variant="lines"
+              count={2}
+              sources={[{ path: '/api/plans/' + plan.id + '/notes', exact: true }]}
+            >
+              {plan.note ? (
+                <p className="note-text" translate="no">
+                  {plan.note}
+                </p>
+              ) : (
+                <p className="muted">
+                  Keep dates, questions and other details for this application here.
+                </p>
+              )}{' '}
+            </LoadingRegion>
+
             {editable && (
               <Button
                 className="text-action"
@@ -280,14 +319,24 @@ export default function Application() {
           </Panel>
           <Panel className="flow">
             <h3>Application readiness</h3>
-            <progress
-              value={completed.length}
-              max={pathway.requirements.length || 1}
-              aria-label="Checklist progress"
-            />
-            <p>
-              {completed.length} of {pathway.requirements.length} steps complete
-            </p>
+            <LoadingRegion
+              label="Updating checklist progress"
+              variant="lines"
+              count={2}
+              sources={[
+                { path: '/api/plans/' + plan.id + '/checks' },
+                { path: '/api/plans/' + plan.id + '/refresh' },
+              ]}
+            >
+              <progress
+                value={completed.length}
+                max={pathway.requirements.length || 1}
+                aria-label="Checklist progress"
+              />
+              <p>
+                {completed.length} of {pathway.requirements.length} steps complete
+              </p>
+            </LoadingRegion>
             {pathway.source && (
               <a
                 className="source"

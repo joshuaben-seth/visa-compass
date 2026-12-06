@@ -30,6 +30,7 @@ export function FormDialog({
           form={id}
           type="submit"
           disabled={pending}
+          aria-busy={pending}
           className={danger ? 'button button-danger' : 'button'}
         >
           {submitLabel}

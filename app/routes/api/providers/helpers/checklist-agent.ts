@@ -236,7 +236,11 @@ async function enrich(
   }
   if (!cache?.items.length) return { record, cache, issue };
   return {
-    record: { ...record, requirements: [...record.requirements, ...cache.items] },
+    record: {
+      ...record,
+      requirements: [...record.requirements, ...cache.items],
+      checklistAvailable: true,
+    },
     cache,
     issue,
   };

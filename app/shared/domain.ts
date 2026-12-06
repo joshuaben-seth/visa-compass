@@ -60,6 +60,7 @@ export interface VisaRecord {
   summary: string;
   eligibility: string;
   requirements: (ChecklistItem & { source?: string; conditions?: ConditionRule[] })[];
+  checklistAvailable?: boolean;
   source: string;
   facts: Facts;
   passports: string[];
@@ -97,6 +98,7 @@ export interface Pathway extends Omit<
   residences?: string[];
   sourceVersion?: string;
   informationOnly?: boolean;
+  checklistAvailable?: boolean;
   eligibilityConditions?: { label: string; state: string }[];
   research?: unknown;
 }

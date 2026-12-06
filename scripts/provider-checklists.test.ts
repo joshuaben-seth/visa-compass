@@ -1,5 +1,5 @@
 import { beginImports } from '@/routes/api/providers/helpers/catalogue.ts';
-import type { Pathway } from '@shared/domain.ts';
+import type { Pathway, VisaRecord } from '@shared/domain.ts';
 import type { Env } from '@workers/env.ts';
 import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
@@ -126,7 +126,9 @@ test('provider imports extract supported documents and preserve them in saved ap
         .first<{ pathway_id: string; payload: string }>();
     const first = await catalogue();
     assert.ok(first);
-    const firstChecklist = (JSON.parse(first.payload) as Pathway).requirements;
+    const firstRecord = JSON.parse(first.payload) as VisaRecord;
+    const firstChecklist = firstRecord.requirements;
+    assert.equal(firstRecord.checklistAvailable, true);
     assert.equal(modelCalls, 1);
     assert.deepEqual(firstChecklist.map((step) => step.label).sort(), [
       'Passport copy',

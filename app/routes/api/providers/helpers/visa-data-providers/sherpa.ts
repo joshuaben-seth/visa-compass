@@ -47,6 +47,7 @@ export function sherpaRoutes(input: unknown): VisaRecord[] {
           document: true,
         },
       ],
+      checklistAvailable: false,
       source: secureSource(p.officialSourceUrl),
       facts:
         p.lengthOfStay?.unit === 'DAYS' && Number.isInteger(p.lengthOfStay.value)

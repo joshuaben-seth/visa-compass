@@ -1,10 +1,10 @@
+import { PendingForm as Form } from '@/components/ui.tsx';
 import { Button, ErrorMessage, PageHead, Panel } from '@/components/ui.tsx';
 import { useSession } from '@/lib/session.ts';
 import { acceptAdministratorInvitation } from '@/routes/api/auth/functions/index.ts';
 import { apiRequest } from '@/routes/api/shared/resource.ts';
 import {
   data,
-  Form,
   Link,
   redirect,
   useActionData,

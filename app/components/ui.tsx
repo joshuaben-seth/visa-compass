@@ -10,15 +10,33 @@ import {
   type ReactNode,
 } from 'react';
 import { createPortal } from 'react-dom';
-import { Link, useFetcher } from 'react-router';
+import {
+  Form as RouterForm,
+  Link,
+  useFetcher,
+  useLocation,
+  useNavigation,
+  useResolvedPath,
+} from 'react-router';
+import { Skeleton } from './skeleton.tsx';
 import { Icon } from './icon.tsx';
+
+const FormPendingContext = createContext(false);
 
 export function Button({
   type = 'button',
   className = 'button',
   ...props
 }: React.ComponentPropsWithRef<'button'>) {
-  return <button type={type} className={className} {...props} />;
+  const pending = useContext(FormPendingContext);
+  return (
+    <button
+      type={type}
+      className={className}
+      aria-busy={(type === 'submit' && pending) || undefined}
+      {...props}
+    />
+  );
 }
 
 const FieldContext = createContext<{ id: string; label: string; hint?: string } | null>(
@@ -448,12 +466,19 @@ export function JsonForm<
         );
       }}
     >
-      <fieldset
-        disabled={fetcher.state !== 'idle'}
-        className={'form-fields ' + (className === 'flow' ? 'flow' : '')}
-      >
-        {children}
-      </fieldset>
+      <FormPendingContext.Provider value={fetcher.state !== 'idle'}>
+        <fieldset
+          disabled={fetcher.state !== 'idle'}
+          className={'form-fields ' + (className === 'flow' ? 'flow' : '')}
+        >
+          {children}
+        </fieldset>
+      </FormPendingContext.Provider>
+      {fetcher.state !== 'idle' && (
+        <FormProgress
+          label={method === 'DELETE' ? 'Removing, please wait' : 'Saving changes'}
+        />
+      )}
       <ErrorMessage message={fetcher.data?.error} />
       {fetcher.data?.link && (
         <Field label="Invitation link">
@@ -461,6 +486,54 @@ export function JsonForm<
         </Field>
       )}
     </fetcher.Form>
+  );
+}
+
+export function FormProgress({ label = 'Saving changes' }: { label?: string }) {
+  return (
+    <div className="form-progress">
+      <Skeleton label={label} count={1} />
+    </div>
+  );
+}
+
+/** Framework forms retain their inputs while only their own submission is busy. */
+export function PendingForm({
+  children,
+  ...props
+}: React.ComponentProps<typeof RouterForm>) {
+  const navigation = useNavigation();
+  const [submitted, setSubmitted] = useState(false);
+  useEffect(() => {
+    if (navigation.state === 'idle') setSubmitted(false);
+  }, [navigation.state]);
+  const location = useLocation();
+  const resolved = useResolvedPath(props.action ?? location.pathname);
+  const actionPath = navigation.formAction
+    ? new URL(navigation.formAction, 'https://visacompass.app').pathname
+    : '';
+  const mutation = (props.method ?? 'get').toLowerCase() !== 'get';
+  const pending =
+    submitted &&
+    mutation &&
+    navigation.state !== 'idle' &&
+    actionPath === resolved.pathname;
+  return (
+    <RouterForm
+      {...props}
+      aria-busy={pending}
+      onSubmit={(event) => {
+        props.onSubmit?.(event);
+        if (!event.defaultPrevented) setSubmitted(true);
+      }}
+    >
+      <FormPendingContext.Provider value={pending}>
+        <fieldset className="form-fields" disabled={pending}>
+          {children}
+        </fieldset>
+      </FormPendingContext.Provider>
+      {pending && <FormProgress label="Submitting, please wait" />}
+    </RouterForm>
   );
 }
 

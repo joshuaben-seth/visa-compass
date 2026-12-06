@@ -1,3 +1,4 @@
+import { LoadingImage } from './loading-image.tsx';
 import type { PathwayCard } from '@shared/types.ts';
 import type { ReactNode } from 'react';
 import { Link } from 'react-router';
@@ -21,7 +22,10 @@ export function CountryPrint({
       ? '/prints/' + pathway.country_code.toLowerCase() + '.webp'
       : '/guide-mark.svg';
   return (
-    <img
+    <LoadingImage
+      key={source}
+      thumbnail
+      label="Loading pathway image"
       className={'country-print ' + className + (fallback ? ' print-fallback' : '')}
       src={source}
       width="768"
