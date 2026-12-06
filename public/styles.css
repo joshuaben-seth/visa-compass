@@ -2973,24 +2973,32 @@ vc-tabs,
 }
 
 .whatsapp-help {
-  color: var(--wine);
-  background: var(--paper);
-  border: 1px solid var(--rule);
-  flex: none;
+  position: fixed;
+  right: max(1.25rem, env(safe-area-inset-right));
+  bottom: max(1.25rem, env(safe-area-inset-bottom));
+  z-index: 4;
+  display: block;
+  width: 60px;
+  height: 60px;
+  border: 0;
+  padding: 0;
+  background: transparent;
+  line-height: 0;
+  filter: drop-shadow(0 3px 6px rgb(0 0 0 / 20%));
 }
-@media (min-width: 768px) {
-  .whatsapp-help {
-    position: fixed;
-    top: 0.75rem;
-    right: var(--gutter);
-    z-index: 4;
-  }
-  #main {
-    padding-top: 4rem;
-  }
+.whatsapp-help img {
+  display: block;
+  width: 100%;
+  height: 100%;
+}
+.whatsapp-help:focus-visible {
+  outline: 2px solid var(--brick);
+  outline-offset: 4px;
 }
 @media (max-width: 767px) {
   .whatsapp-help {
-    margin-inline-start: auto;
+    bottom: calc(var(--nav-height) + 1rem);
+    width: 56px;
+    height: 56px;
   }
 }

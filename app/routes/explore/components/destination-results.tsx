@@ -64,7 +64,10 @@ export function DestinationResults({ pathways }: { pathways: PathwayCard[] }) {
                     <Link to={'/pathway/' + route.id} className="destination-route">
                       <span className="route-purpose">{route.category}</span>
                       <h3>{route.title}</h3>
-                      <p>{route.overview ?? route.summary}</p>
+                      <p>
+                        {route.overview ||
+                          'Explore ' + route.title + ' in ' + route.country + '.'}
+                      </p>
                       <span className="route-cta">
                         View details <Icon name="next" />
                       </span>

@@ -240,7 +240,6 @@ export default function App() {
               </Link>
             )}
           </nav>
-          <WhatsAppHelpdesk />
           <LanguageChooser
             enabled={Boolean(session.translationEnabled)}
             excluded={privatePage}
@@ -283,6 +282,7 @@ export default function App() {
           <Link to="/privacy">Privacy</Link>
         </div>
       </footer>
+      <WhatsAppHelpdesk />
       <PolicyNotice session={session} />
       <ScrollRestoration nonce={nonce} />
       <Scripts nonce={nonce} />

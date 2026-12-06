@@ -1,0 +1,1 @@
+ALTER TABLE `pathways` ADD `directory_overview` text;
