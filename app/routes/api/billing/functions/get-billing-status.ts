@@ -11,7 +11,7 @@ import { and, eq } from 'drizzle-orm';
 
 export const getBillingStatus = endpoint(
   { member: true },
-  async ({ request, env, user, url }) => {
+  async ({ env, user, url, country }) => {
     const order = await latestSubscription(env, user);
     const pending = await database(env.DB)
       .select({
@@ -30,7 +30,7 @@ export const getBillingStatus = endpoint(
       .get();
     return json({
       paid: await subscribed(env, user),
-      price: await quote(env, request.cf?.country),
+      price: await quote(env, country),
       canManage: Boolean(order?.customer_id),
       order: pending,
     });

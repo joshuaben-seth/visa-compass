@@ -26,6 +26,7 @@ export const supported = (env: Env) =>
   ]);
 
 export async function quote(env: Env, country: unknown) {
+  const market = typeof country === 'string' ? country.trim().toUpperCase() : '';
   const offers = await database(env.DB)
     .select({
       id: billingPricesP.id,
@@ -35,10 +36,12 @@ export async function quote(env: Env, country: unknown) {
     })
     .from(billingMarketsM)
     .innerJoin(billingPricesP, eq(billingPricesP.id, billingMarketsM.priceId))
-    .where(sql`${billingMarketsM.country} IN (${country || ''}, '*')`)
+    .where(
+      sql`${billingMarketsM.country} IN (${/^[A-Z]{2}$/.test(market) ? market : ''}, '*')`,
+    )
     .orderBy(asc(sql`${billingMarketsM.country}='*'`))
     .all();
-  return offers.find((offer) => supported(env).has(offer.currency)) ?? null;
+  return offers[0] ?? null;
 }
 
 export async function authenticatedEvent(request: Request, env: Env) {

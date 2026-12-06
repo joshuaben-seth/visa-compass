@@ -1,6 +1,6 @@
 import { billingMode } from '@/routes/api/billing/helpers/access.ts';
 import { hostedUrl, provider } from '@/routes/api/billing/helpers/client.ts';
-import { quote } from '@/routes/api/billing/helpers/subscriptions.ts';
+import { quote, supported } from '@/routes/api/billing/helpers/subscriptions.ts';
 import { HttpError, json } from '@/routes/api/shared/http.ts';
 import { payload } from '@/routes/api/shared/index.ts';
 import { endpoint } from '@/routes/api/shared/request.ts';
@@ -12,12 +12,25 @@ import { and, eq, sql } from 'drizzle-orm';
 import { z } from 'zod';
 const requestSchema = z.object({ priceId: z.string(), intent: z.string().optional() });
 
-async function checkout(request: Request, env: Env, user: Member, url: URL) {
+async function checkout(
+  request: Request,
+  env: Env,
+  user: Member,
+  url: URL,
+  country?: string,
+) {
   if (!user?.email) throw new HttpError(401, 'Sign in with a verified email.');
   const data = await payload(request, requestSchema);
-  const price = await quote(env, request.cf?.country);
+  const price = await quote(env, country);
   if (!price || price.id !== data.priceId)
     throw new HttpError(409, 'The price has changed. Refresh the offer.');
+  if (!supported(env).has(price.currency))
+    throw new HttpError(
+      503,
+      'Subscription payments in ' +
+        price.currency +
+        ' are awaiting activation. Please contact us for help.',
+    );
   if (!env.BACHS_WEBHOOK_SECRET)
     throw new HttpError(503, 'Checkout is awaiting webhook configuration.');
   const mode = billingMode(env);
@@ -149,7 +162,7 @@ async function checkout(request: Request, env: Env, user: Member, url: URL) {
 
 export const createSubscriptionCheckout = endpoint(
   { member: true },
-  async ({ request, env, user, url }) => {
-    return checkout(request, env, user, url);
+  async ({ request, env, user, url, country }) => {
+    return checkout(request, env, user, url, country);
   },
 );
