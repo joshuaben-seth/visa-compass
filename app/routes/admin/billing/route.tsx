@@ -1,6 +1,6 @@
 import { formatCurrency } from '@/lib/format.ts';
 import { LoadingRegion } from '@/components/loading-region.tsx';
-import { CountryPicker, countryName } from '@/components/countries.ts';
+import { CountryPicker, countryName, countryOptions } from '@/components/countries.ts';
 import { FormDialog } from '@/components/form-dialog.tsx';
 import { Button, Field, Input, Modal, Panel, Select } from '@/components/ui.tsx';
 import { listBillingPrices } from '@/routes/api/billing/functions/index.ts';
@@ -12,111 +12,256 @@ export async function loader(args: LoaderFunctionArgs) {
   return memberResource(args, '/api/admin/billing/prices', listBillingPrices);
 }
 
+type Price = { id: string; country: string; amount: string; currency: string };
+type PriceDialog =
+  | { kind: 'add' }
+  | { kind: 'edit'; price: Price }
+  | { kind: 'remove'; price: Price }
+  | { kind: 'preview' }
+  | null;
+
 export default function Billing() {
   const prices = useLoaderData<typeof loader>() ?? [];
-  const [dialog, setDialog] = useState<'price' | 'preview' | null>(null);
-  const [scope, setScope] = useState('global');
-  const preview = useFetcher<{
-    price?: { currency: string; amount: string };
-    error?: string;
-  }>();
+  const [dialog, setDialog] = useState<PriceDialog>(null);
+  const [scope, setScope] = useState('markets');
+  const [currency, setCurrency] = useState('USD');
+  const [search, setSearch] = useState('');
+  const preview = useFetcher<{ price?: Price | null; error?: string }>();
   const names = new Intl.DisplayNames('en', { type: 'currency' });
-  return (
-    <Panel className="flow">
-      <div className="row between">
-        <h2>Monthly prices</h2>
-        <div className="row">
-          {prices.length > 0 && (
-            <Button
-              className="button button-outline"
-              onClick={() => setDialog('preview')}
-            >
-              Preview price
-            </Button>
-          )}
-          <Button onClick={() => setDialog('price')}>Set price</Button>
-        </div>
+  const global = prices.find((price) => price.country === '*');
+  const overrides = prices.filter((price) => price.country !== '*');
+  const filtered = overrides.filter((price) =>
+    (countryName(price.country) + ' ' + price.country + ' ' + price.currency)
+      .toLowerCase()
+      .includes(search.trim().toLowerCase()),
+  );
+  const editing = dialog?.kind === 'edit' ? dialog.price : null;
+  const globalForm = editing ? editing.country === '*' : scope === 'global';
+  const availableCountries = countryOptions
+    .map(([code]) => code)
+    .filter((code) => !overrides.some((price) => price.country === code));
+  function openEdit(price: Price) {
+    setCurrency(price.currency);
+    setDialog({ kind: 'edit', price });
+  }
+  function openAdd(target: string) {
+    setScope(target);
+    setCurrency('USD');
+    setDialog({ kind: 'add' });
+  }
+  function actions(price: Price) {
+    return (
+      <div className="row">
+        <Button className="button button-outline" onClick={() => openEdit(price)}>
+          Edit price
+        </Button>
+        <Button
+          className="text-action"
+          onClick={() => setDialog({ kind: 'remove', price })}
+        >
+          {price.country === '*' ? 'Unpublish' : 'Remove override'}
+        </Button>
       </div>
+    );
+  }
+  return (
+    <div className="stack">
+      <div className="row between">
+        <h2>Subscription pricing</h2>
+        <Button
+          className="button button-outline"
+          onClick={() => setDialog({ kind: 'preview' })}
+        >
+          Preview a country
+        </Button>
+      </div>
+      <p className="muted">
+        Visitors see their country price when one is published. Otherwise, they see the
+        global default. Changes apply to new checkouts. Existing subscriptions keep
+        their agreed price.
+      </p>
       <LoadingRegion
         label="Updating monthly prices"
         sources={[{ path: '/api/admin/billing/prices' }]}
         variant="rows"
       >
-        {prices.length ? (
-          <ul className="files">
-            {prices.map((price) => (
-              <li key={price.country} className="row between">
+        <Panel className="flow">
+          <div className="row between">
+            <div>
+              <h3>Global default</h3>
+              <p className="muted">Used in every country without an override.</p>
+            </div>
+            {global ? (
+              <div className="flow">
                 <strong>
-                  {price.country === '*'
-                    ? 'Global default'
-                    : countryName(price.country)}
+                  {formatCurrency(global.amount, global.currency)} / month
                 </strong>
-                <span>{formatCurrency(price.amount, price.currency)} / month</span>
-              </li>
-            ))}
-          </ul>
-        ) : (
-          <p className="muted">No monthly prices published yet.</p>
-        )}
+                {actions(global)}
+              </div>
+            ) : (
+              <div className="flow">
+                <p>
+                  No global price is published. Visitors without a country price have no
+                  subscription offer.
+                </p>
+                <Button onClick={() => openAdd('global')}>Set global price</Button>
+              </div>
+            )}
+          </div>
+        </Panel>
+        <Panel className="flow">
+          <div className="row between">
+            <h3>Country prices ({overrides.length})</h3>
+            <Button onClick={() => openAdd('markets')}>Add country prices</Button>
+          </div>
+          <Field label="Find a country or currency">
+            <Input
+              type="search"
+              value={search}
+              onChange={(event) => setSearch(event.target.value)}
+              placeholder="Search country or currency"
+            />
+          </Field>
+          {filtered.length ? (
+            <ul className="files">
+              {filtered.map((price) => (
+                <li key={price.country} className="row between">
+                  <div>
+                    <strong>{countryName(price.country)}</strong>
+                    <p>{formatCurrency(price.amount, price.currency)} / month</p>
+                    <small className="muted">{price.currency}</small>
+                  </div>
+                  {actions(price)}
+                </li>
+              ))}
+            </ul>
+          ) : (
+            <p className="muted">
+              {overrides.length
+                ? 'No matching country prices.'
+                : 'No country overrides. Add a country price to offer local pricing.'}
+            </p>
+          )}
+        </Panel>
       </LoadingRegion>
-      {dialog === 'price' && (
+      {(dialog?.kind === 'add' || dialog?.kind === 'edit') && (
         <FormDialog
-          title="Set monthly price"
+          title={
+            editing
+              ? 'Edit ' +
+                (editing.country === '*'
+                  ? 'global price'
+                  : countryName(editing.country) + ' price')
+              : 'Set monthly price'
+          }
           onClose={() => setDialog(null)}
-          submitLabel="Publish price"
+          submitLabel={editing ? 'Save price' : 'Publish price'}
           action="/api/admin/billing/prices"
           transform={(form) => ({
-            countries: scope === 'global' ? '*' : form.getAll('countries').join(','),
-            currency: form.get('currency'),
+            countries:
+              editing?.country ??
+              (scope === 'global' ? '*' : form.getAll('countries').join(',')),
+            expectedPriceId: editing?.id,
+            currency,
             amount: form.get('amount'),
           })}
         >
-          <Field label="Applies to">
-            <Select
-              name="scope"
-              options={
-                prices.length
-                  ? [
-                      ['global', 'Global default'],
-                      ['markets', 'Selected countries'],
-                    ]
-                  : [['global', 'Global default']]
-              }
-              value={scope}
-              onChange={setScope}
-            />
-          </Field>
-          {scope === 'markets' && (
+          {!editing && (
+            <Field label="Applies to">
+              <Select
+                name="scope"
+                options={
+                  global
+                    ? [['markets', 'Selected countries']]
+                    : [
+                        ['markets', 'Selected countries'],
+                        ['global', 'Global default'],
+                      ]
+                }
+                value={scope}
+                onChange={(value) => {
+                  setScope(value);
+                  if (value === 'global') setCurrency('USD');
+                }}
+              />
+            </Field>
+          )}
+          {!editing && scope === 'markets' && (
             <Field label="Countries">
-              <CountryPicker name="countries" multiple placeholder="Choose countries" />
+              <CountryPicker
+                name="countries"
+                codes={availableCountries}
+                multiple
+                placeholder="Choose countries"
+              />
             </Field>
           )}
           <Field label="Currency">
             <Select
               name="currency"
-              defaultValue="USD"
-              options={(scope === 'global'
-                ? ['USD']
-                : Intl.supportedValuesOf('currency')
-              ).map((currency) => [currency, currency + ' · ' + names.of(currency)])}
+              value={currency}
+              onChange={setCurrency}
+              options={(globalForm ? ['USD'] : Intl.supportedValuesOf('currency')).map(
+                (code) => [code, code + ' · ' + names.of(code)],
+              )}
             />
           </Field>
           <Field label="Monthly amount">
-            <Input name="amount" required inputMode="decimal" />
+            <Input
+              name="amount"
+              defaultValue={editing?.amount ?? ''}
+              required
+              inputMode="decimal"
+              placeholder="1200.00"
+            />
           </Field>
         </FormDialog>
       )}
-      {dialog === 'preview' && (
-        <Modal title="Preview monthly price" onClose={() => setDialog(null)}>
+      {dialog?.kind === 'remove' && (
+        <FormDialog
+          title={
+            dialog.price.country === '*'
+              ? 'Unpublish global price?'
+              : 'Remove ' + countryName(dialog.price.country) + ' override?'
+          }
+          onClose={() => setDialog(null)}
+          submitLabel={
+            dialog.price.country === '*' ? 'Unpublish global price' : 'Remove override'
+          }
+          action="/api/admin/billing/prices"
+          method="DELETE"
+          danger
+          transform={() => ({
+            country: dialog.price.country,
+            priceId: dialog.price.id,
+          })}
+        >
+          <p>
+            {dialog.price.country === '*'
+              ? 'Visitors without a country override will no longer see a subscription offer.'
+              : global
+                ? 'Visitors in ' +
+                  countryName(dialog.price.country) +
+                  ' will see the global price of ' +
+                  formatCurrency(global.amount, global.currency) +
+                  ' per month.'
+                : 'Visitors in ' +
+                  countryName(dialog.price.country) +
+                  ' will no longer see a subscription offer because no global price is published.'}
+          </p>
+        </FormDialog>
+      )}
+      {dialog?.kind === 'preview' && (
+        <Modal title="Preview a country price" onClose={() => setDialog(null)}>
           <preview.Form
             method="get"
             action="/api/admin/billing/preview"
             className="flow"
           >
-            <Field label="Country">
+            <Field label="Visitor location">
               <CountryPicker
                 name="country"
-                defaultValue="AF"
+                defaultValue={overrides[0]?.country ?? 'NG'}
                 placeholder="Choose a country"
               />
             </Field>
@@ -127,12 +272,29 @@ export default function Billing() {
               busy={preview.state !== 'idle'}
             >
               <output aria-live="polite">
-                {preview.data?.price
-                  ? formatCurrency(
-                      preview.data.price.amount,
-                      preview.data.price.currency,
-                    ) + ' per month'
-                  : preview.data?.error}
+                {preview.data?.price ? (
+                  <div className="flow">
+                    <strong>
+                      {formatCurrency(
+                        preview.data.price.amount,
+                        preview.data.price.currency,
+                      )}{' '}
+                      / month
+                    </strong>
+                    <p className="muted">
+                      {preview.data.price.country === '*'
+                        ? 'Uses the global default.'
+                        : 'Uses the country override for ' +
+                          countryName(preview.data.price.country) +
+                          '.'}
+                    </p>
+                  </div>
+                ) : preview.data ? (
+                  <p>
+                    {preview.data.error ||
+                      'No country price or global default is published for this location.'}
+                  </p>
+                ) : null}
               </output>
             </LoadingRegion>
             <Button
@@ -140,12 +302,12 @@ export default function Billing() {
               disabled={preview.state !== 'idle'}
               aria-busy={preview.state !== 'idle'}
             >
-              Preview price
+              Check price
             </Button>
           </preview.Form>
         </Modal>
       )}
-    </Panel>
+    </div>
   );
 }
 
