@@ -12,6 +12,7 @@ export default [
   route('notifications', 'routes/notifications/route.tsx'),
   route('updates', 'routes/updates/route.tsx'),
   route('profile', 'routes/profile/route.tsx'),
+  route('profile/preferences', 'routes/profile/preferences/route.tsx'),
   route('profile/matches', 'routes/profile/matches/route.tsx'),
   route('account', 'routes/account/route.tsx'),
   route('sign-in', 'routes/sign-in/route.tsx'),

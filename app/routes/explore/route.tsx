@@ -1,24 +1,25 @@
 import { purposes } from '@shared/visa-providers.ts';
 import { CountryPicker } from '@/components/countries.ts';
 import { Icon } from '@/components/icon.tsx';
-import { PathwayCardView } from '@/components/pathway-card.tsx';
+import { DestinationResults } from './components/destination-results.tsx';
+import { getQuizPreferences } from '@/routes/api/quiz/functions/index.ts';
 import { Button, Empty, Field, Input, Modal, Select } from '@/components/ui.tsx';
 import { listPathways } from '@/routes/api/pathways/functions/index.ts';
 import { resource } from '@/routes/api/shared/resource.ts';
 import { Quiz } from '@/routes/quiz/route.tsx';
 import { type PathwayCard } from '@shared/types.ts';
 import { useState } from 'react';
-import {
-  type LoaderFunctionArgs,
-  Link,
-  useLoaderData,
-  useSearchParams,
-} from 'react-router';
+import { type LoaderFunctionArgs, useLoaderData, useSearchParams } from 'react-router';
 
 export async function loader(args: LoaderFunctionArgs) {
   return {
     pathways: (await resource(args, '/api/pathways', listPathways)) as PathwayCard[],
-    welcome: !args.request.headers.get('Cookie')?.includes('vc-welcome-quiz=1'),
+    welcome:
+      !args.request.headers
+        .get('Cookie')
+        ?.split(/;\s*/)
+        .includes('vc-welcome-quiz=1') &&
+      !(await resource(args, '/api/welcome-quiz', getQuizPreferences)),
   };
 }
 
@@ -74,7 +75,7 @@ export default function Directory() {
   ].map((value): [string, string] => [value, value || 'All purposes']);
   const filters = (
     <div className="directory-filters">
-      <Field label="Listed passport country">
+      <Field label="Passport country">
         <CountryPicker
           name="passport"
           value={passport}
@@ -129,9 +130,6 @@ export default function Directory() {
             >
               <Icon name="filters" />
             </Button>
-            <Link className="text-action" data-action="quiz" to="/quiz">
-              Quick quiz
-            </Link>
             <Button
               className="icon-button"
               aria-label="Search pathways"
@@ -149,6 +147,7 @@ export default function Directory() {
             <Input
               type="search"
               aria-label="Search pathways"
+              placeholder="Search by pathway or country"
               value={query}
               onChange={(e) => change('q', e.target.value)}
             />
@@ -170,11 +169,7 @@ export default function Directory() {
           </Button>
         </div>
       </div>
-      <div className="entries" id="results">
-        {filtered.map((p) => (
-          <PathwayCardView key={p.id} pathway={p} />
-        ))}
-      </div>
+      <DestinationResults pathways={filtered} />
       {!filtered.length && <Empty>No pathways match these filters.</Empty>}
       {filtersOpen && (
         <Modal
@@ -187,13 +182,6 @@ export default function Directory() {
           }
         >
           {filters}
-          <Link
-            className="text-action"
-            to="/quiz"
-            onClick={() => setFiltersOpen(false)}
-          >
-            Quick quiz
-          </Link>
         </Modal>
       )}
     </section>

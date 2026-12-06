@@ -6,6 +6,8 @@ import { database } from '@db/client.ts';
 import * as schema from '@db/schema.ts';
 import { and, eq, inArray, sql } from 'drizzle-orm';
 import { z } from 'zod';
+import { preferenceKey } from '../helpers/preference-key.ts';
+
 const requestSchema = z.object({
   countries: z.array(z.string()).max(250),
   purpose: z.string().nullable().optional(),
@@ -13,8 +15,8 @@ const requestSchema = z.object({
   budget: z.string().nullable().optional(),
 });
 export const saveWelcomeQuiz = endpoint(
-  { public: true },
-  async ({ request, env, guest }) => {
+  { policyExempt: true },
+  async ({ request, env, guest, user }) => {
     const answers = await payload(request, requestSchema);
     const countries = answers.countries;
     if (
@@ -60,11 +62,7 @@ export const saveWelcomeQuiz = endpoint(
       if (known?.n !== selected.length)
         throw new HttpError(400, 'Unknown destination.');
     }
-    const digest = await crypto.subtle.digest(
-      'SHA-256',
-      new TextEncoder().encode('welcome-quiz:' + guest.id),
-    );
-    const key = btoa(String.fromCharCode(...new Uint8Array(digest)));
+    const key = await preferenceKey(user ? 'member:' + user.id : guest.id);
     const values = {
       browserKey: key,
       purpose: answers.purpose ?? null,

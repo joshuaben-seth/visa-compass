@@ -489,6 +489,16 @@ test(
     assert.deepEqual(insights.totals[2], [{ value: 'skipped', n: 1 }]);
     assert.deepEqual(insights.totals[3], [{ value: 'under-250', n: 1 }]);
 
+    assert.deepEqual(await quizGuest.call('/api/welcome-quiz'), {
+      ...quiz,
+      budget: 'under-250',
+    });
+    await member.call('/api/welcome-quiz', { method: 'POST', data: quiz });
+    const otherDevice = browser();
+    otherDevice.cookies.set('vc_session', member.cookies.get('vc_session')!);
+    assert.deepEqual(await otherDevice.call('/api/welcome-quiz'), quiz);
+    assert.equal(await staff.call('/api/welcome-quiz'), null);
+
     const invitedMember = await login(invitee, 'invitee@example.com');
     assert.equal(staffUser.role, 'admin');
     assert.equal((await open(member, ids[0])).remaining, 2);
