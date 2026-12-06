@@ -13,6 +13,11 @@ test('AI overviews are persisted once, refreshed after edits and retried after f
     let calls = 0;
     let fails = false;
     globalThis.fetch = async (input, options) => {
+      if (String(input).startsWith('https://www.gov.uk/')) {
+        return new Response('<p>Official route guidance for applicants.</p>', {
+          headers: { 'Content-Type': 'text/html' },
+        });
+      }
       assert.equal(String(input), 'https://openrouter.ai/api/v1/responses');
       const request = JSON.parse(String(options?.body));
       assert.match(request.instructions, /Focus the prose on available facts/);
