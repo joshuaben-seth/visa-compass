@@ -24,7 +24,7 @@ export async function advancePublicationQueue(env: Env) {
     ),
     or(
       isNull(pathways.publicationReview),
-      sql`${state} in ('checking','retry','verified')`,
+      sql`${state} in ('queued','checking','retry','verified')`,
     ),
     or(eq(pathways.published, 0), sql`${pathways.publicationReview} is not null`),
     sql`${due} <= ${now}`,
@@ -47,7 +47,12 @@ export async function advancePublicationQueue(env: Env) {
     .from(pathways)
     .innerJoin(sources, active)
     .where(eligible)
-    .orderBy(asc(due), asc(pathways.published), asc(pathways.id))
+    .orderBy(
+      asc(pathways.published),
+      asc(sql`CASE ${state} WHEN 'queued' THEN 0 WHEN 'retry' THEN 1 ELSE 2 END`),
+      asc(due),
+      asc(pathways.id),
+    )
     .limit(4)
     .all();
   await Promise.all(

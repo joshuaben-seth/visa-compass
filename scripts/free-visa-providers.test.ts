@@ -231,7 +231,7 @@ test('automatic publication requires official evidence and preserves staff decis
                 type: 'output_text',
                 text: JSON.stringify({
                   open: true,
-                  reason: 'Open',
+                  reason: 'This authority confirms applications are open. '.repeat(8),
                   openingQuote: opening,
                   summary: { value: opening, quote: opening },
                   eligibility: { value: criterion, quote },
