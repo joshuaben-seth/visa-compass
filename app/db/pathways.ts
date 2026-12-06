@@ -1,3 +1,4 @@
+import type { PublicationReview } from '@shared/publication.ts';
 import { sql } from 'drizzle-orm';
 import {
   blob,
@@ -53,6 +54,9 @@ export const pathways = sqliteTable(
       .notNull()
       .default(sql`(0)`),
     importVersion: text('import_version'),
+    publicationReview: text('publication_review', {
+      mode: 'json',
+    }).$type<PublicationReview>(),
     editorOverride: integer('editor_override')
       .notNull()
       .default(sql`(0)`),

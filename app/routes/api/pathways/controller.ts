@@ -9,6 +9,7 @@ import {
   markPathwayReviewed,
   openPathwayDetails,
   requestPathwayValidation,
+  retryPublication,
   restorePathway,
   updatePathway,
 } from './functions/index.ts';
@@ -18,6 +19,7 @@ const routes: ControllerRoutes = {
   '/api/pathways/:pathwayId/validation-requests': { POST: requestPathwayValidation },
   '/api/admin/pathways': { GET: listAdminPathways, POST: createPathway },
   '/api/admin/pathways/:pathwayId': { GET: getAdminPathway, PUT: updatePathway },
+  '/api/admin/pathways/:pathwayId/retry-publication': { POST: retryPublication },
   '/api/admin/pathways/:pathwayId/archive': { POST: archivePathway },
   '/api/admin/pathways/:pathwayId/restore': { POST: restorePathway },
   '/api/admin/pathways/:pathwayId/human-review': { POST: markPathwayReviewed },

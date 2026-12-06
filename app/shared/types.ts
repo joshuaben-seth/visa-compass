@@ -37,6 +37,12 @@ export interface DirectoryAdminRow extends Pick<
 > {
   archived: number;
   published: number | boolean;
+  pendingReason?: string;
+  publicationSource?: string;
+  publicationEvidence?: string[];
+  publicationCheckedAt?: number;
+  canRetryPublication?: boolean;
+  directoryVisible?: boolean;
   facts?: Record<string, string | number>;
 }
 

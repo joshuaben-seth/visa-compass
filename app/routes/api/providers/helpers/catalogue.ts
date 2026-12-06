@@ -349,6 +349,10 @@ async function advance(
           .set({
             revision: sql`${schema.pathways.revision}+1`,
             importVersion: sql`${signatures.signature}`,
+            // Recheck changed source content before exposing an automated snapshot again.
+            published: sql`CASE WHEN ${schema.pathways.publicationReview} IS NOT NULL THEN 0 ELSE ${schema.pathways.published} END`,
+            editorOverride: sql`CASE WHEN ${schema.pathways.publicationReview} IS NOT NULL THEN 0 ELSE ${schema.pathways.editorOverride} END`,
+            publicationReview: null,
           })
           .from(signatures)
           .where(

@@ -8,3 +8,4 @@ export * from './open-pathway-details.ts';
 export * from './request-pathway-validation.ts';
 export * from './restore-pathway.ts';
 export * from './update-pathway.ts';
+export * from './retry-publication.ts';

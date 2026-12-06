@@ -302,6 +302,8 @@ export async function changePathwayArchive(env: Env, id: string, archived: numbe
       .update(schema.pathways)
       .set({
         archived: archived,
+        publicationReview: null,
+        editorOverride: schema.pathways.imported,
         published: 0,
         revision: sql`${schema.pathways.revision}+1`,
       })

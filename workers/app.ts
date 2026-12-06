@@ -1,3 +1,4 @@
+import { advancePublicationQueue } from '@/routes/api/pathways/helpers/publication-queue.ts';
 import { cloudflareContext, nonceContext, visitorContext } from '@/lib/context.ts';
 import { deliverMilestones } from '@/routes/api/analytics/helpers/index.ts';
 import { guestIdentity } from '@/routes/api/billing/helpers/access.ts';
@@ -62,6 +63,7 @@ export default {
       ctx.waitUntil(processEvents(env).then(() => serviceWork(env)));
       ctx.waitUntil(sendRefunds(env));
       ctx.waitUntil(beginImports(env, undefined, true));
+      ctx.waitUntil(advancePublicationQueue(env));
       ctx.waitUntil(deliverMilestones(env));
     } else if (event.cron === deployment.cleanupCron) {
       ctx.waitUntil(cleanup(env));

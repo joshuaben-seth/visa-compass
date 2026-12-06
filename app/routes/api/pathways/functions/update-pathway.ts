@@ -55,6 +55,7 @@ export const updatePathway = endpoint(
         .update(schema.pathways)
         .set({
           ...values,
+          publicationReview: null,
           editorOverride: schema.pathways.imported,
           revision: sql`${schema.pathways.revision}+1`,
         })

@@ -13,6 +13,7 @@ export interface Env {
   GOOGLE_TRANSLATE_API_KEY?: string;
   RESEND_API_KEY?: string;
   RESEND_FROM_EMAIL?: string;
+  PUBLICATION_MODEL?: string;
   OPENROUTER_API_KEY?: string;
   IMMIGRATIONOK_API_KEY?: string;
   IMMIGRATIONOK_DESTINATIONS?: string;

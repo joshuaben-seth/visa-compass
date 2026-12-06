@@ -1,0 +1,1 @@
+ALTER TABLE `pathways` ADD `publication_review` text;
