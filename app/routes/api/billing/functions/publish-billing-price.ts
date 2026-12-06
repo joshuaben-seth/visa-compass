@@ -1,14 +1,14 @@
-import { quote } from '@/routes/api/billing/helpers/subscriptions.ts';
 import { HttpError, json } from '@/routes/api/shared/http.ts';
 import { payload } from '@/routes/api/shared/index.ts';
 import { endpoint } from '@/routes/api/shared/request.ts';
 import { database } from '@db/client.ts';
 import * as schema from '@db/schema.ts';
 import countryCatalog from '@shared/countries.json';
-import { sql } from 'drizzle-orm';
+import { and, eq, sql } from 'drizzle-orm';
 import { z } from 'zod';
 const requestSchema = z.object({
   countries: z.union([z.string(), z.array(z.string())]),
+  expectedPriceId: z.string().min(1).max(100).optional(),
   currency: z.string(),
   amount: z.union([z.string(), z.number()]),
 });
@@ -54,23 +54,45 @@ export const publishBillingPrice = endpoint(
       (amount.split('.')[1]?.length || 0) > digits
     )
       throw new HttpError(400, 'Enter a positive price at the currency’s precision.');
-    if (!countries.includes('*') && !(await quote(env, '*')))
-      throw new HttpError(409, 'Publish the default USD price first.');
     const id = crypto.randomUUID();
-    await database(env.DB).batch([
-      database(env.DB)
-        .insert(schema.billingPrices)
-        .values({ id: id, currency: currency, amount: Number(amount).toFixed(digits) }),
-      ...countries.map((code) =>
-        database(env.DB)
-          .insert(schema.billingMarkets)
-          .values({ country: code, priceId: id })
-          .onConflictDoUpdate({
-            target: [schema.billingMarkets.country],
-            set: { priceId: sql`excluded.price_id` },
-          }),
-      ),
-    ]);
+    const db = database(env.DB);
+    const values = { id, currency, amount: Number(amount).toFixed(digits) };
+    if (input.expectedPriceId) {
+      if (countries.length !== 1)
+        throw new HttpError(400, 'Edit one country price at a time.');
+      const current = and(
+        eq(schema.billingMarkets.country, countries[0]),
+        eq(schema.billingMarkets.priceId, input.expectedPriceId),
+      );
+      const results = await db.batch([
+        db.insert(schema.billingPrices).select(
+          db
+            .select({
+              id: sql<string>`${values.id}`.as('id'),
+              currency: sql<string>`${values.currency}`.as('currency'),
+              amount: sql<string>`${values.amount}`.as('amount'),
+            })
+            .from(schema.billingMarkets)
+            .where(current),
+        ),
+        db.update(schema.billingMarkets).set({ priceId: id }).where(current),
+      ]);
+      if (!results[1].meta.changes)
+        throw new HttpError(409, 'This price changed. Reload the page before saving.');
+    } else {
+      await db.batch([
+        db.insert(schema.billingPrices).values(values),
+        ...countries.map((code) =>
+          db
+            .insert(schema.billingMarkets)
+            .values({ country: code, priceId: id })
+            .onConflictDoUpdate({
+              target: [schema.billingMarkets.country],
+              set: { priceId: sql`excluded.price_id` },
+            }),
+        ),
+      ]);
+    }
     return json({ id }, 201);
   },
 );
