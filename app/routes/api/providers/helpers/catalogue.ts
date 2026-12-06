@@ -1,6 +1,10 @@
+import { extractProviderChecklists } from './checklist-agent.ts';
 import { providerDefinitions } from '@shared/visa-providers.ts';
 import { createCatalogueProvider } from './visa-data-providers/index.ts';
 import { CatalogueError } from './visa-data-providers/catalogue-error.ts';
+import { catalogueIdentity } from './catalogue-identity.ts';
+import { selectCatalogueSource, sourceHasChecklist } from './catalogue-selection.ts';
+import { hasPreparationChecklist } from '@shared/preparation.ts';
 import {
   insertCatalogueRun,
   ownsCatalogueLease,
@@ -10,14 +14,9 @@ import {
 import { atomicBatch } from '@db/batch.ts';
 import { database } from '@db/client.ts';
 import * as schema from '@db/schema.ts';
-import type {
-  Pathway,
-  PathwayRecord,
-  VisaProvider,
-  VisaRecord,
-} from '@shared/domain.ts';
+import type { Pathway, VisaProvider, VisaRecord } from '@shared/domain.ts';
 import { type Env } from '@workers/env.ts';
-import { and, asc, desc, eq, lt, notExists, or, sql } from 'drizzle-orm';
+import { and, asc, desc, eq, exists, lt, notExists, or, sql } from 'drizzle-orm';
 import type { BatchItem } from 'drizzle-orm/batch';
 import type { FeedCursor } from './visa-data-providers/visa-catalogue-provider.ts';
 
@@ -35,60 +34,18 @@ export async function beginImports(
   await advanceImports(env);
 }
 
-async function canonical(
-  record: VisaRecord,
-  aliases: Map<string, string>,
-  known: Pick<
-    PathwayRecord,
-    'id' | 'country_code' | 'category' | 'source' | 'title' | 'imported'
-  >[],
-) {
-  const mapped = aliases.get(record.external);
-  if (mapped) return { id: mapped, ambiguous: false };
-  const slug = (s: string) =>
-    s
-      .toLowerCase()
-      .normalize('NFKD')
-      .replace(/[^a-z0-9]+/g, '-')
-      .replace(/^-|-$/g, '');
-  const exact = known.filter(
-    (p) =>
-      p.country_code === record.country &&
-      p.category === record.category &&
-      ((record.source &&
-        record.source === p.source &&
-        slug(p.title) === slug(record.title)) ||
-        (!p.imported && slug(p.title) === slug(record.title))),
-  );
-  if (exact.length === 1) return { id: exact[0].id, ambiguous: false };
-  const bytes = await crypto.subtle.digest(
-    'SHA-256',
-    new TextEncoder().encode(
-      [record.country, record.category, slug(record.identity) || record.identity].join(
-        '|',
-      ),
-    ),
-  );
-  const id =
-    'visa-' +
-    record.country.toLowerCase() +
-    '-' +
-    Array.from(new Uint8Array(bytes).slice(0, 12), (n) =>
-      n.toString(16).padStart(2, '0'),
-    ).join('');
-  const ambiguous = known.some(
-    (p) =>
-      p.id !== id &&
-      p.country_code === record.country &&
-      p.category === record.category &&
-      slug(p.title) === slug(record.title),
-  );
-  return { id, ambiguous };
-}
-
 async function advance(
   env: Env,
-  p: Pick<VisaProvider, 'id' | 'run_id' | 'cursor' | 'ttl_days' | 'purposes'>,
+  p: Pick<
+    VisaProvider,
+    | 'id'
+    | 'run_id'
+    | 'cursor'
+    | 'ttl_days'
+    | 'purposes'
+    | 'active_run'
+    | 'checklist_model'
+  >,
 ) {
   const runId = p.run_id;
   if (!runId || !p.cursor) return;
@@ -196,13 +153,83 @@ async function advance(
         imported: schema.pathways.imported,
       })
       .from(schema.pathways)
+      .where(
+        or(
+          eq(schema.pathways.imported, 0),
+          exists(
+            database(env.DB)
+              .select({ id: schema.visaSources.pathwayId })
+              .from(schema.visaSources)
+              .where(
+                and(
+                  eq(schema.visaSources.pathwayId, schema.pathways.id),
+                  eq(schema.visaSources.needsMapping, 0),
+                ),
+              ),
+          ),
+        ),
+      )
       .all();
+    const sourceRecords = await database(env.DB)
+      .select({
+        provider: schema.visaSources.provider,
+        externalId: schema.visaSources.externalId,
+        pathwayId: schema.visaSources.pathwayId,
+        payload: schema.visaSources.payload,
+      })
+      .from(schema.visaSources)
+      .innerJoin(
+        schema.visaProviders,
+        and(
+          eq(schema.visaSources.provider, schema.visaProviders.id),
+          or(
+            eq(schema.visaSources.run, schema.visaProviders.activeRun),
+            eq(schema.visaSources.run, schema.visaProviders.runId),
+          ),
+        ),
+      )
+      .where(eq(schema.visaSources.needsMapping, 0))
+      .all();
+    const previous = new Map<string, string>();
+    for (const source of sourceRecords) {
+      const record = JSON.parse(source.payload) as VisaRecord;
+      known.push({
+        id: source.pathwayId,
+        country_code: record.country,
+        category: record.category,
+        source: record.source,
+        title: record.title,
+        imported: 1,
+      });
+      if (source.provider === p.id) previous.set(source.externalId, source.pathwayId);
+    }
     const batch: BatchItem<'sqlite'>[] = [];
     const day = new Date().toISOString();
-    for (const r of records) {
-      if (!p.purposes.includes(r.category)) continue;
-      const { id: path, ambiguous } = await canonical(r, aliases, known);
-      if (!known.some((p) => p.id === path))
+    const extracted = await extractProviderChecklists(
+      env,
+      p,
+      records.filter((record) => p.purposes.includes(record.category)),
+    );
+    const checklistItems = extracted.reduce(
+      (total, entry) => total + (entry.cache?.items.length ?? 0),
+      0,
+    );
+    const checklistFailures = extracted.filter((entry) => entry.issue).length;
+    const checklistIssue = extracted.find((entry) => entry.issue)?.issue;
+    const progress = {
+      pages: pageCompleted,
+      checklistItems: sql`${run.checklistItems} + ${checklistItems}`,
+      checklistFailures: sql`${run.checklistFailures} + ${checklistFailures}`,
+      checklistIssue: sql`coalesce(${checklistIssue ?? null}, ${run.checklistIssue})`,
+    };
+    for (const { record: r, cache } of extracted) {
+      const { id: path, ambiguous } = await catalogueIdentity(
+        r,
+        aliases,
+        known,
+        previous.get(r.external),
+      );
+      if (!ambiguous && !known.some((p) => p.id === path))
         known.push({
           id: path,
           country_code: r.country,
@@ -245,6 +272,7 @@ async function advance(
             externalId: r.external,
             pathwayId: path,
             payload: JSON.stringify(r),
+            checklist: cache,
             expires: new Date(expiry).toISOString(),
             needsMapping: Number(ambiguous),
           })
@@ -257,6 +285,7 @@ async function advance(
             set: {
               pathwayId: sql`excluded.pathway_id`,
               payload: sql`excluded.payload`,
+              checklist: sql`excluded.checklist`,
               expires: sql`excluded.expires`,
               needsMapping: sql`excluded.needs_mapping`,
             },
@@ -269,7 +298,7 @@ async function advance(
       if (JSON.stringify(next) === p.cursor)
         throw new CatalogueError('Provider repeated a catalogue page.');
       await db.batch([
-        db.update(run).set({ pages: pageCompleted }).where(currentRun),
+        db.update(run).set(progress).where(currentRun),
         db
           .update(schema.visaProviders)
           .set({ cursor: JSON.stringify(next), leaseUntil: 0, lastError: null })
@@ -293,7 +322,7 @@ async function advance(
           .update(run)
           .set({
             status: 'succeeded',
-            pages: pageCompleted,
+            ...progress,
             finishedAt: Date.now(),
             records: db.$count(
               schema.visaSources,
@@ -416,6 +445,7 @@ export async function advanceImports(env: Env) {
       ttl_days: schema.visaProviders.ttlDays,
       purposes: schema.visaProviders.purposes,
       active_run: schema.visaProviders.activeRun,
+      checklist_model: schema.visaProviders.checklistModel,
       checked_at: schema.visaProviders.checkedAt,
       last_error: schema.visaProviders.lastError,
       run_id: schema.visaProviders.runId,
@@ -464,41 +494,48 @@ export async function enrichPathway(
     expires: s.expires,
     active: !!s.enabled,
   }));
-  if (pathway.imported && !pathway.editor_override && variants.length) {
-    const current = variants.some((v) => v.active)
-      ? variants.filter((v) => v.active)
-      : variants;
-    const suitable = current.filter(
-      (v) =>
-        (!applicant.passport ||
-          !v.passports.length ||
-          v.passports.includes(String(applicant.passport))) &&
-        (!applicant.residence ||
-          !v.residences?.length ||
-          v.residences.includes(String(applicant.residence))),
+  let checklistAvailable = hasPreparationChecklist({
+    requirements: pathway.requirements,
+  });
+  if (pathway.imported && !pathway.editor_override) {
+    const selected = selectCatalogueSource(variants, applicant);
+    const r =
+      selected ??
+      selectCatalogueSource(
+        variants.map((variant) => ({ ...variant, active: true })),
+        {},
+      );
+    checklistAvailable = Boolean(selected && sourceHasChecklist(selected));
+    const checklistSources = variants.filter(
+      (variant) => variant.active && sourceHasChecklist(variant),
     );
-    const r = suitable[0] || current[0];
-    Object.assign(pathway, {
-      title: r.title,
-      summary: r.summary,
-      source: r.source,
-      sourceVersion: r.version,
-      rules: r.rules,
-      feeLines: r.feeLines,
-      residences: r.residences,
-      eligibility: r.eligibility,
-      timing: r.timing,
-      fees: r.fees,
-      facts: r.facts,
-      reviewed_on: (r.checked ?? '').slice(0, 10),
-      requirements: r.requirements,
-      passport_countries: current.some((v) => !v.passports.length)
-        ? []
-        : [...new Set(current.flatMap((v) => v.passports))],
-    });
+    const passportSources = checklistSources.length
+      ? checklistSources
+      : variants.filter((variant) => variant.active);
+    if (r) {
+      Object.assign(pathway, {
+        title: r.title,
+        summary: r.summary,
+        source: r.source,
+        sourceVersion: r.version,
+        rules: r.rules,
+        feeLines: r.feeLines,
+        residences: r.residences,
+        eligibility: r.eligibility,
+        timing: r.timing,
+        fees: r.fees,
+        facts: r.facts,
+        reviewed_on: (r.checked ?? '').slice(0, 10),
+        requirements: r.requirements,
+        passport_countries: passportSources.some((variant) => !variant.passports.length)
+          ? []
+          : [...new Set(passportSources.flatMap((variant) => variant.passports))],
+      });
+    }
   }
   return {
     ...pathway,
+    checklistAvailable,
     informationOnly: Boolean(pathway.imported && !variants.some((v) => v.active)),
     variants: variants.map(
       ({ provider, checked, expires, retail, variant, passports }) => ({

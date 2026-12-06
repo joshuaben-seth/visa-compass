@@ -10,6 +10,7 @@ export const providerSettingsPayload = z.discriminatedUnion('action', [
     ttl_days: z.coerce.number(),
     refresh_count: z.coerce.number().int().min(1).max(288).default(1),
     refresh_period: z.enum(['day', 'week']).default('day'),
+    checklist_model: z.string().trim().max(180).optional(),
   }),
   z.object({
     action: z.literal('recover_intake'),

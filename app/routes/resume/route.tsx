@@ -1,3 +1,4 @@
+import { Skeleton } from '@/components/skeleton.tsx';
 import { Button, ErrorMessage } from '@/components/ui.tsx';
 import { useSession } from '@/lib/session.ts';
 import { useEffect, useRef } from 'react';
@@ -48,7 +49,7 @@ export default function Resume() {
       </div>
     </div>
   ) : (
-    <p role="status">Opening your workspace...</p>
+    <Skeleton label="Opening your workspace" variant="rows" count={2} />
   );
 }
 

@@ -1,4 +1,5 @@
 import { minor } from '@/routes/api/billing/helpers/money.ts';
+import { unpack } from '@/routes/api/pathways/helpers/catalogue.ts';
 import { opaigeWebhook, serviceWork } from '@/routes/api/plans/helpers/work.ts';
 import {
   conditionalRules,
@@ -295,7 +296,7 @@ test('Two catalogue adapters stage, deduplicate, keep the last good feed and exp
       ).last_error,
     );
     await db.prepare("UPDATE visa_providers SET enabled=0 WHERE id='sherpa'").run();
-    assert.equal((await enrichPathway(env, path)).informationOnly, true);
+    assert.equal((await enrichPathway(env, unpack(path))).informationOnly, true);
     await db
       .prepare("UPDATE visa_sources SET expires='2001-01-01' WHERE provider='sherpa'")
       .run();

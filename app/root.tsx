@@ -1,3 +1,4 @@
+import { LoadingOutlet } from '@/components/route-loading.tsx';
 import { Icon } from '@/components/icon.tsx';
 import { LanguageChooser } from '@/components/language.tsx';
 import { Button, JsonForm } from '@/components/ui.tsx';
@@ -15,13 +16,11 @@ import {
   Link,
   Links,
   Meta,
-  Outlet,
   Scripts,
   ScrollRestoration,
   useLoaderData,
   useLocation,
   useMatches,
-  useNavigation,
   type ShouldRevalidateFunctionArgs,
 } from 'react-router';
 import { type Route } from './+types/root';
@@ -133,7 +132,6 @@ function PolicyNotice({ session }: { session: Session }) {
 
 export default function App() {
   const { session, nonce, unread } = useLoaderData<typeof loader>();
-  const navigation = useNavigation();
   const location = useLocation();
   const route = location.pathname.split('/')[1] || 'explore';
   const area =
@@ -266,20 +264,10 @@ export default function App() {
           )}
         </div>
       </header>
-      <main
-        id="main"
-        className="shell"
-        tabIndex={-1}
-        aria-busy={navigation.state !== 'idle'}
-      >
+      <main id="main" className="shell" tabIndex={-1}>
         <div id="page" data-area={area} translate={privatePage ? 'no' : undefined}>
-          <Outlet />
+          <LoadingOutlet />
         </div>
-        {navigation.state !== 'idle' && (
-          <p className="muted" role="status">
-            Loading...
-          </p>
-        )}
       </main>
       <footer className="shell footer">
         <span className="brand">

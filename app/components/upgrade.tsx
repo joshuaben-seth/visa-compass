@@ -1,3 +1,4 @@
+import { LoadingRegion } from './loading-region.tsx';
 import type { quote } from '@/routes/api/billing/helpers/subscriptions.ts';
 import { CheckoutButton } from '@/routes/plan/$planId/components/services.tsx';
 import { useEffect } from 'react';
@@ -65,28 +66,31 @@ export function Upgrade({
             Explore unlimited pathways and prepare multiple applications, each with its
             own checklist and documents.
           </p>
-          {price ? (
-            <div className="upgrade-checkout">
-              <p>
-                <strong>
-                  {price.currency} {price.amount}
-                </strong>{' '}
-                / month
-              </p>
-              <CheckoutButton
-                action="/api/billing/checkout"
-                payload={{ intent, priceId: price.id }}
-                label="Subscribe and continue"
-              />
-              <small>Renews monthly until canceled.</small>
-            </div>
-          ) : (
-            <p>
-              {billing.state !== 'idle'
-                ? 'Loading subscription price...'
-                : 'Subscriptions will be available when pricing is published.'}
-            </p>
-          )}
+          <LoadingRegion
+            label="Loading subscription price"
+            variant="lines"
+            count={2}
+            busy={billing.state !== 'idle' || billing.data === undefined}
+          >
+            {price ? (
+              <div className="upgrade-checkout">
+                <p>
+                  <strong>
+                    {price.currency} {price.amount}
+                  </strong>{' '}
+                  / month
+                </p>
+                <CheckoutButton
+                  action="/api/billing/checkout"
+                  payload={{ intent, priceId: price.id }}
+                  label="Subscribe and continue"
+                />
+                <small>Renews monthly until canceled.</small>
+              </div>
+            ) : (
+              <p>Subscriptions will be available when pricing is published.</p>
+            )}
+          </LoadingRegion>
         </section>
         <section className="upgrade-plan">
           <h2>Your free plan</h2>

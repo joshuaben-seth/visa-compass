@@ -1,3 +1,4 @@
+import { PendingForm as Form } from '@/components/ui.tsx';
 import { CountryPicker } from '@/components/countries.ts';
 import { Button, Field, Input, Panel, Select } from '@/components/ui.tsx';
 import { formatDate } from '@/lib/format.ts';
@@ -6,7 +7,6 @@ import { memberResource } from '@/routes/api/shared/resource.ts';
 import { listUsers } from '@/routes/api/users/functions/index.ts';
 import {
   type LoaderFunctionArgs,
-  Form,
   Link,
   useLoaderData,
   useSearchParams,

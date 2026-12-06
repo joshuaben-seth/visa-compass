@@ -1,3 +1,4 @@
+import { PendingForm as Form } from '@/components/ui.tsx';
 import { CountryPicker } from '@/components/countries.ts';
 import { Button, ErrorMessage, Field, RadioChoice } from '@/components/ui.tsx';
 import { listPathways } from '@/routes/api/pathways/functions/index.ts';
@@ -5,7 +6,6 @@ import { saveWelcomeQuiz } from '@/routes/api/quiz/functions/index.ts';
 import { apiRequest, resource } from '@/routes/api/shared/resource.ts';
 import { useEffect, useRef, useState } from 'react';
 import {
-  Form,
   redirect,
   useActionData,
   useLoaderData,
@@ -160,10 +160,22 @@ export function Quiz({
           )}
           {step < quizSteps.length - 1 ? (
             <>
-              <Button className="text-action" onClick={skip}>
+              <Button
+                className="text-action"
+                onClick={(event) => {
+                  event.preventDefault();
+                  skip();
+                }}
+              >
                 Skip question
               </Button>
-              <Button onClick={() => setStep(step + 1)} disabled={!hasAnswer}>
+              <Button
+                onClick={(event) => {
+                  event.preventDefault();
+                  setStep(step + 1);
+                }}
+                disabled={!hasAnswer}
+              >
                 Continue
               </Button>
             </>

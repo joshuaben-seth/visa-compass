@@ -1,3 +1,4 @@
+import { validateModel } from '@/routes/api/research/helpers/official-sources.ts';
 import { providerDefinitions } from '@shared/visa-providers.ts';
 import { billingMode } from '@/routes/api/billing/helpers/access.ts';
 import { minor } from '@/routes/api/billing/helpers/money.ts';
@@ -53,8 +54,22 @@ export const updateProviderSettings = endpoint(
           400,
           'Choose at least one purpose before enabling this provider.',
         );
+      const checklistModel =
+        v.checklist_model === undefined
+          ? current.checklistModel
+          : v.checklist_model || null;
+      if (checklistModel) {
+        if (!catalogueProviderIds.includes(v.id))
+          throw new HttpError(
+            400,
+            'Checklist extraction is only available for catalogue providers.',
+          );
+        validateModel(checklistModel);
+      }
+      const checklistChanged = current.checklistModel !== checklistModel;
       const purposesChanged =
         JSON.stringify(selectedPurposes) !== JSON.stringify(current.purposes);
+      const importSettingsChanged = purposesChanged || checklistChanged;
       const scheduleChanged =
         current.refreshCount !== v.refresh_count ||
         current.refreshPeriod !== v.refresh_period;
@@ -66,15 +81,16 @@ export const updateProviderSettings = endpoint(
           purposes: selectedPurposes,
           ttlDays: ttl,
           refreshCount: v.refresh_count,
+          checklistModel,
           refreshPeriod: v.refresh_period,
           nextImportAt: scheduleChanged
             ? Date.now() + Math.floor(period / v.refresh_count)
             : current.nextImportAt,
-          runId: sql`CASE WHEN ${Number(v.enabled && !purposesChanged)} THEN ${schema.visaProviders.runId} ELSE NULL END`,
+          runId: sql`CASE WHEN ${Number(v.enabled && !importSettingsChanged)} THEN ${schema.visaProviders.runId} ELSE NULL END`,
         })
         .where(eq(schema.visaProviders.id, v.id));
 
-      if (!v.enabled || purposesChanged) {
+      if (!v.enabled || importSettingsChanged) {
         const store = database(db);
         const active = store
           .select({ id: schema.visaProviders.runId })
@@ -86,7 +102,7 @@ export const updateProviderSettings = endpoint(
             .set({
               status: 'cancelled',
               reason: v.enabled
-                ? 'Provider purposes changed.'
+                ? 'Provider catalogue settings changed.'
                 : 'Provider was disabled.',
               finishedAt: Date.now(),
               retryAt: null,
@@ -97,7 +113,7 @@ export const updateProviderSettings = endpoint(
       } else await settings.run();
       if (
         v.enabled &&
-        (!current.enabled || purposesChanged) &&
+        (!current.enabled || importSettingsChanged) &&
         catalogueProviderIds.includes(v.id)
       ) {
         await queueCatalogueImports(env, v.id, 'settings');

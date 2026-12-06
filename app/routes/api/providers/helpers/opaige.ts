@@ -84,7 +84,7 @@ export class Opaige {
     const multipart = data instanceof FormData;
     const r = await fetch('https://opaige.com/api/company/v1' + path, {
       method: data ? 'POST' : 'GET',
-      redirect: 'error',
+      redirect: 'manual',
       headers: {
         Authorization: 'Bearer ' + this.env.OPAIGE_API_KEY,
         ...(data && !multipart ? { 'Content-Type': 'application/json' } : {}),
@@ -193,7 +193,7 @@ export class Opaige {
       method: 'PUT',
       headers: { 'Content-Type': 'application/pdf' },
       body: object.body as ReadableStream<Uint8Array>,
-      redirect: 'error',
+      redirect: 'manual',
     });
     if (!sent.ok) throw new HttpError(502, 'The review upload could not be completed.');
     return this.request(

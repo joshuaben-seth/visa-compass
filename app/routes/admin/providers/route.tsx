@@ -1,3 +1,4 @@
+import { LoadingRegion } from '@/components/loading-region.tsx';
 import { providerDefinitions } from '@shared/visa-providers.ts';
 import { SidePanel } from '@/components/side-panel.tsx';
 import {
@@ -44,31 +45,50 @@ export default function Providers() {
       {result.providers.map((provider) => (
         <Panel key={provider.id} className="flow">
           <h2>{names[provider.id]}</h2>
-          <p>
-            {providerDefinitions[provider.id]?.description} ·{' '}
-            {provider.enabled ? 'Active' : 'Off'}
-          </p>
-          <p>Purposes: {provider.purposes.join(', ') || 'None selected'}</p>
-          {provider.id !== 'opaige' && (
-            <p>
-              {provider.last_error ||
-                (provider.run_id
-                  ? 'Import in progress'
-                  : provider.checked_at
-                    ? 'Last import ' + provider.checked_at.slice(0, 10)
-                    : 'No completed import yet')}
-            </p>
-          )}
-          {provider.id !== 'opaige' && (
-            <p>
-              {provider.refresh_count} refreshes per {provider.refresh_period}
-              {provider.enabled && provider.next_import_at > 0
-                ? ' · Next scheduled refresh ' +
-                  new Date(provider.next_import_at).toLocaleString()
-                : ''}
-            </p>
-          )}
-          {provider.last_error && <p role="alert">{provider.last_error}</p>}
+          <p>{providerDefinitions[provider.id]?.description}</p>
+          <LoadingRegion
+            label={'Updating ' + names[provider.id]}
+            variant="lines"
+            count={2}
+            sources={[
+              {
+                path: '/api/admin/providers',
+                operation: 'provider',
+                values: { id: provider.id },
+              },
+              {
+                path: '/api/admin/providers',
+                operation: 'sync',
+                values: { id: provider.id },
+              },
+            ]}
+          >
+            <p>{provider.enabled ? 'Active' : 'Off'}</p>
+            <p>Purposes: {provider.purposes.join(', ') || 'None selected'}</p>
+            {provider.id !== 'opaige' && (
+              <p>
+                {provider.last_error ||
+                  (provider.run_id
+                    ? 'Import in progress'
+                    : provider.checked_at
+                      ? 'Last import ' + provider.checked_at.slice(0, 10)
+                      : 'No completed import yet')}
+              </p>
+            )}
+            {provider.id !== 'opaige' && (
+              <p>
+                {provider.refresh_count} refreshes per {provider.refresh_period}
+                {provider.enabled && provider.next_import_at > 0
+                  ? ' · Next scheduled refresh ' +
+                    new Date(provider.next_import_at).toLocaleString()
+                  : ''}
+              </p>
+            )}
+            {provider.id !== 'opaige' && (
+              <p>Checklist agent · {provider.checklist_model || 'Off'}</p>
+            )}
+            {provider.last_error && <p role="alert">{provider.last_error}</p>}
+          </LoadingRegion>
           <SidePanel title={'Manage ' + names[provider.id]}>
             <JsonForm
               action="/api/admin/providers"
@@ -82,6 +102,8 @@ export default function Providers() {
                   provider.id === 'opaige'
                     ? provider.refresh_count
                     : Number(form.get('refresh_count')),
+                checklist_model:
+                  provider.id === 'opaige' ? undefined : form.get('checklist_model'),
                 refresh_period:
                   provider.id === 'opaige'
                     ? provider.refresh_period
@@ -127,6 +149,22 @@ export default function Providers() {
               </Field>
               {provider.id !== 'opaige' && (
                 <>
+                  <Field
+                    label="Checklist agent model"
+                    hint="Enter an OpenRouter model ID to extract supported documents during refreshes. Leave blank to turn extraction off. Choose a model that supports web search to read official route guidance."
+                  >
+                    <Input
+                      name="checklist_model"
+                      defaultValue={provider.checklist_model ?? ''}
+                      placeholder="provider/model"
+                      maxLength={180}
+                    />
+                  </Field>
+                  {!result.checklistAgentReady && (
+                    <p className="notice">
+                      Set OPENROUTER_API_KEY on the server to use the checklist agent.
+                    </p>
+                  )}
                   <Field label="Catalogue refreshes per period">
                     <Input
                       name="refresh_count"

@@ -1,3 +1,4 @@
+import { LoadingRegion } from '@/components/loading-region.tsx';
 import {
   Button,
   Checkbox,
@@ -90,28 +91,34 @@ export default function Team() {
             <Button onClick={() => setDialog('add')}>Add administrator</Button>
           )}
         </div>
-        <ul className="staff-rows">
-          {team?.map((member) => (
-            <li key={member.email} className="staff-row">
-              <div>
-                <strong>{member.email}</strong>
-                <p className="muted">
-                  {member.owner ? 'Owner' : 'Administrator'} ·{' '}
-                  {access(member.pages, member.owner)}
-                </p>
-              </div>
-              {manager && !member.owner && (
-                <Button
-                  className="text-action"
-                  aria-label={'Edit access for ' + member.email}
-                  onClick={() => setDialog(member)}
-                >
-                  Edit access
-                </Button>
-              )}
-            </li>
-          ))}
-        </ul>
+        <LoadingRegion
+          label="Updating staff members"
+          sources={[{ path: '/api/admin/team' }]}
+          variant="rows"
+        >
+          <ul className="staff-rows">
+            {team?.map((member) => (
+              <li key={member.email} className="staff-row">
+                <div>
+                  <strong>{member.email}</strong>
+                  <p className="muted">
+                    {member.owner ? 'Owner' : 'Administrator'} ·{' '}
+                    {access(member.pages, member.owner)}
+                  </p>
+                </div>
+                {manager && !member.owner && (
+                  <Button
+                    className="text-action"
+                    aria-label={'Edit access for ' + member.email}
+                    onClick={() => setDialog(member)}
+                  >
+                    Edit access
+                  </Button>
+                )}
+              </li>
+            ))}
+          </ul>
+        </LoadingRegion>
       </Panel>
       {manager && (
         <Panel>
@@ -124,40 +131,46 @@ export default function Team() {
               Create invitation
             </Button>
           </div>
-          {invites?.invites.length ? (
-            <ul className="staff-rows">
-              {invites.invites.map((invite) => {
-                const status = invite.redeemed_by
-                  ? 'Accepted'
-                  : invite.revoked
-                    ? 'Revoked'
-                    : invite.expires_at <= Date.now()
-                      ? 'Expired'
-                      : 'Pending';
-                return (
-                  <li className="staff-row" key={invite.id}>
-                    <div>
-                      <strong>{invite.email}</strong>
-                      <p className="muted">
-                        {status} · {access(invite.pages)}
-                      </p>
-                    </div>
-                    {status === 'Pending' && (
-                      <Button
-                        className="text-action"
-                        aria-label={'Manage invitation for ' + invite.email}
-                        onClick={() => setDialog(invite)}
-                      >
-                        Manage invitation
-                      </Button>
-                    )}
-                  </li>
-                );
-              })}
-            </ul>
-          ) : (
-            <p className="muted">No invitations yet.</p>
-          )}
+          <LoadingRegion
+            label="Updating invitations"
+            sources={[{ path: '/api/admin/invites' }]}
+            variant="rows"
+          >
+            {invites?.invites.length ? (
+              <ul className="staff-rows">
+                {invites.invites.map((invite) => {
+                  const status = invite.redeemed_by
+                    ? 'Accepted'
+                    : invite.revoked
+                      ? 'Revoked'
+                      : invite.expires_at <= Date.now()
+                        ? 'Expired'
+                        : 'Pending';
+                  return (
+                    <li className="staff-row" key={invite.id}>
+                      <div>
+                        <strong>{invite.email}</strong>
+                        <p className="muted">
+                          {status} · {access(invite.pages)}
+                        </p>
+                      </div>
+                      {status === 'Pending' && (
+                        <Button
+                          className="text-action"
+                          aria-label={'Manage invitation for ' + invite.email}
+                          onClick={() => setDialog(invite)}
+                        >
+                          Manage invitation
+                        </Button>
+                      )}
+                    </li>
+                  );
+                })}
+              </ul>
+            ) : (
+              <p className="muted">No invitations yet.</p>
+            )}
+          </LoadingRegion>
         </Panel>
       )}
       {dialog && (

@@ -10,15 +10,33 @@ import {
   type ReactNode,
 } from 'react';
 import { createPortal } from 'react-dom';
-import { Link, useFetcher } from 'react-router';
+import {
+  Form as RouterForm,
+  Link,
+  useFetcher,
+  useLocation,
+  useNavigation,
+  useResolvedPath,
+} from 'react-router';
+import { Skeleton } from './skeleton.tsx';
 import { Icon } from './icon.tsx';
+
+const FormPendingContext = createContext(false);
 
 export function Button({
   type = 'button',
   className = 'button',
   ...props
 }: React.ComponentPropsWithRef<'button'>) {
-  return <button type={type} className={className} {...props} />;
+  const pending = useContext(FormPendingContext);
+  return (
+    <button
+      type={type}
+      className={className}
+      aria-busy={(type === 'submit' && pending) || undefined}
+      {...props}
+    />
+  );
 }
 
 const FieldContext = createContext<{ id: string; label: string; hint?: string } | null>(
@@ -170,18 +188,69 @@ export function Select({
   const [open, setOpen] = useState(false);
   const values =
     value === undefined ? selected : Array.isArray(value) ? value : [value];
+  const dialog = searchable || multiple;
+  const matchingOptions = options.filter(([, label]) =>
+    label.toLocaleLowerCase().includes(search.toLocaleLowerCase()),
+  );
   useEffect(() => {
     if (!open) return;
     const button = trigger.current;
     const node = popup.current;
     if (!button || !node) return;
-    const rect = button.getBoundingClientRect();
-    node.style.left = Math.max(12, Math.min(rect.left, innerWidth - 320)) + 'px';
-    node.style.top = Math.min(rect.bottom + 4, innerHeight - 260) + 'px';
-    node.style.width = Math.max(280, rect.width) + 'px';
+    const viewport = window.visualViewport;
+    const touchLayout = window.matchMedia('(max-width: 767px), (pointer: coarse)');
+    const position = () => {
+      const compact = searchable && touchLayout.matches;
+      const gutter = 12;
+      const visibleWidth = viewport?.width ?? window.innerWidth;
+      const visibleHeight = viewport?.height ?? window.innerHeight;
+      const leftEdge = (viewport?.offsetLeft ?? 0) + gutter;
+      const topEdge = (viewport?.offsetTop ?? 0) + gutter;
+      const availableWidth = Math.max(0, visibleWidth - gutter * 2);
+      const availableHeight = Math.max(0, visibleHeight - gutter * 2);
+      const rect = button.getBoundingClientRect();
+      const width = compact
+        ? availableWidth
+        : Math.min(Math.max(280, rect.width), availableWidth);
+      const height = Math.min(compact ? 420 : 320, availableHeight);
+      const left = compact
+        ? leftEdge
+        : Math.max(leftEdge, Math.min(rect.left, leftEdge + availableWidth - width));
+      const top = compact
+        ? topEdge
+        : Math.max(
+            topEdge,
+            Math.min(rect.bottom + 4, topEdge + availableHeight - height),
+          );
+      node.style.left = left + 'px';
+      node.style.top = top + 'px';
+      node.style.width = width + 'px';
+      node.style.maxHeight = height + 'px';
+    };
+
+    position();
     node.showPopover();
-    node.querySelector<HTMLInputElement>('input[type="search"]')?.focus();
-  }, [open]);
+    // On touch screens, show the choices before the browser opens the keyboard.
+    if (searchable && !touchLayout.matches)
+      node.querySelector('input')?.focus({ preventScroll: true });
+
+    viewport?.addEventListener('resize', position);
+    viewport?.addEventListener('scroll', position);
+    window.addEventListener('resize', position);
+    window.addEventListener('scroll', position);
+    return () => {
+      viewport?.removeEventListener('resize', position);
+      viewport?.removeEventListener('scroll', position);
+      window.removeEventListener('resize', position);
+      window.removeEventListener('scroll', position);
+    };
+  }, [open, searchable]);
+
+  const close = () => {
+    popup.current?.hidePopover();
+    setOpen(false);
+    trigger.current?.focus({ preventScroll: true });
+  };
   const choose = (key: string) => {
     const next = multiple
       ? values.includes(key)
@@ -190,11 +259,7 @@ export function Select({
       : [key];
     setSelected(next);
     onChange?.(multiple ? next : key);
-    if (!multiple) {
-      popup.current?.hidePopover();
-      setOpen(false);
-      trigger.current?.focus();
-    }
+    if (!multiple) close();
   };
   const labels = options
     .filter(([key]) => values.includes(key))
@@ -209,10 +274,10 @@ export function Select({
         id={field?.id}
         aria-labelledby={field?.label}
         className="select-trigger"
-        aria-haspopup={multiple ? 'dialog' : 'listbox'}
+        aria-haspopup={dialog ? 'dialog' : 'listbox'}
         aria-expanded={open}
         aria-controls={id}
-        onClick={() => setOpen(!open)}
+        onClick={() => (open ? close() : setOpen(true))}
       >
         <span className="select-value">
           {labels.length ? labels.join(', ') : placeholder}
@@ -227,8 +292,9 @@ export function Select({
         onToggle={(event) => {
           if (event.newState === 'closed') setOpen(false);
         }}
-        role={multiple ? 'dialog' : 'listbox'}
-        aria-label={name}
+        role={dialog ? 'dialog' : 'listbox'}
+        aria-labelledby={field?.label}
+        aria-label={field ? undefined : name}
       >
         {searchable && (
           <Input
@@ -236,47 +302,44 @@ export function Select({
             aria-label={'Search ' + name}
             placeholder="Search"
             value={search}
-            onChange={(e) => setSearch(e.target.value)}
+            onChange={(event) => setSearch(event.target.value)}
+            onKeyDown={(event) => {
+              if (event.key === 'Enter' && !event.nativeEvent.isComposing)
+                event.preventDefault();
+            }}
           />
         )}
-        <div className="country-options">
-          {options
-            .filter(([, label]) =>
-              label.toLocaleLowerCase().includes(search.toLocaleLowerCase()),
-            )
-            .map(([key, label]) =>
-              multiple ? (
-                <Checkbox
-                  key={key}
-                  className="country-option"
-                  label={label}
-                  checked={values.includes(key)}
-                  onChange={() => choose(key)}
-                />
-              ) : (
-                <Button
-                  key={key}
-                  className="country-option"
-                  role="option"
-                  aria-selected={values.includes(key)}
-                  onClick={() => choose(key)}
-                >
-                  {label}
-                </Button>
-              ),
-            )}
+        <div
+          className="country-options"
+          role={searchable && !multiple ? 'listbox' : undefined}
+          aria-label={searchable && !multiple ? 'Search results' : undefined}
+        >
+          {matchingOptions.map(([key, label]) =>
+            multiple ? (
+              <Checkbox
+                key={key}
+                className="country-option"
+                label={label}
+                checked={values.includes(key)}
+                onChange={() => choose(key)}
+              />
+            ) : (
+              <Button
+                key={key}
+                className="country-option"
+                role="option"
+                aria-selected={values.includes(key)}
+                onClick={() => choose(key)}
+              >
+                {label}
+              </Button>
+            ),
+          )}
         </div>
-        {multiple && (
-          <Button
-            onClick={() => {
-              popup.current?.hidePopover();
-              setOpen(false);
-              trigger.current?.focus();
-            }}
-          >
-            Done
-          </Button>
+        {!matchingOptions.length && searchable && (
+          <p role="status">No matching options.</p>
         )}
+        {multiple && <Button onClick={close}>Done</Button>}
       </div>
     </div>
   );
@@ -403,12 +466,19 @@ export function JsonForm<
         );
       }}
     >
-      <fieldset
-        disabled={fetcher.state !== 'idle'}
-        className={'form-fields ' + (className === 'flow' ? 'flow' : '')}
-      >
-        {children}
-      </fieldset>
+      <FormPendingContext.Provider value={fetcher.state !== 'idle'}>
+        <fieldset
+          disabled={fetcher.state !== 'idle'}
+          className={'form-fields ' + (className === 'flow' ? 'flow' : '')}
+        >
+          {children}
+        </fieldset>
+      </FormPendingContext.Provider>
+      {fetcher.state !== 'idle' && (
+        <FormProgress
+          label={method === 'DELETE' ? 'Removing, please wait' : 'Saving changes'}
+        />
+      )}
       <ErrorMessage message={fetcher.data?.error} />
       {fetcher.data?.link && (
         <Field label="Invitation link">
@@ -416,6 +486,54 @@ export function JsonForm<
         </Field>
       )}
     </fetcher.Form>
+  );
+}
+
+export function FormProgress({ label = 'Saving changes' }: { label?: string }) {
+  return (
+    <div className="form-progress">
+      <Skeleton label={label} count={1} />
+    </div>
+  );
+}
+
+/** Framework forms retain their inputs while only their own submission is busy. */
+export function PendingForm({
+  children,
+  ...props
+}: React.ComponentProps<typeof RouterForm>) {
+  const navigation = useNavigation();
+  const [submitted, setSubmitted] = useState(false);
+  useEffect(() => {
+    if (navigation.state === 'idle') setSubmitted(false);
+  }, [navigation.state]);
+  const location = useLocation();
+  const resolved = useResolvedPath(props.action ?? location.pathname);
+  const actionPath = navigation.formAction
+    ? new URL(navigation.formAction, 'https://visacompass.app').pathname
+    : '';
+  const mutation = (props.method ?? 'get').toLowerCase() !== 'get';
+  const pending =
+    submitted &&
+    mutation &&
+    navigation.state !== 'idle' &&
+    actionPath === resolved.pathname;
+  return (
+    <RouterForm
+      {...props}
+      aria-busy={pending}
+      onSubmit={(event) => {
+        props.onSubmit?.(event);
+        if (!event.defaultPrevented) setSubmitted(true);
+      }}
+    >
+      <FormPendingContext.Provider value={pending}>
+        <fieldset className="form-fields" disabled={pending}>
+          {children}
+        </fieldset>
+      </FormPendingContext.Provider>
+      {pending && <FormProgress label="Submitting, please wait" />}
+    </RouterForm>
   );
 }
 

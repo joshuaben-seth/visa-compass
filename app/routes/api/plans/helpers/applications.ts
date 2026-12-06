@@ -6,6 +6,7 @@ import * as schema from '@db/schema.ts';
 import { checklistTag } from '@shared/document-tags.ts';
 import type { DocumentSummary, Pathway, Plan } from '@shared/domain.ts';
 import { passportCountries } from '@shared/passport-countries.ts';
+import { hasPreparationChecklist } from '@shared/preparation.ts';
 import { type Member } from '@shared/types.ts';
 import { type Env } from '@workers/env.ts';
 import { and, desc, eq, sql } from 'drizzle-orm';
@@ -145,6 +146,7 @@ export async function applicationPathway(
         !conditionalRules(item.conditions, answers).some((c) => c.state === 'unmet'),
     ),
   };
+  requirePreparationChecklist(pathway);
   const eligible = pathway.passport_countries || [];
   if (
     !passport &&
@@ -162,7 +164,7 @@ export async function applicationPathway(
       { details: { passportChoices: eligible } },
     );
   }
-  return {
+  const prepared = {
     ...pathway,
     application_passport: passport,
     requirements: pathway.requirements.filter(
@@ -170,4 +172,19 @@ export async function applicationPathway(
         !step.passport_countries?.length || step.passport_countries.includes(passport),
     ),
   };
+  requirePreparationChecklist(prepared);
+  return prepared;
+}
+
+export function requirePreparationChecklist(pathway: Pathway) {
+  if (pathway.informationOnly)
+    throw new HttpError(
+      409,
+      'This pathway is currently available for information only.',
+    );
+  if (!hasPreparationChecklist(pathway))
+    throw new HttpError(
+      409,
+      'A preparation checklist is not available for this pathway yet.',
+    );
 }

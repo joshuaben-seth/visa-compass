@@ -1,3 +1,4 @@
+import { LoadingImage } from './loading-image.tsx';
 import { useState } from 'react';
 import { PdfPreview } from './pdf-preview.tsx';
 import { Button, Modal } from './ui.tsx';
@@ -25,7 +26,9 @@ export function DocumentLink({
         onClick={() => setOpen(true)}
       >
         {image ? (
-          <img
+          <LoadingImage
+            key={url}
+            thumbnail
             className="document-thumbnail"
             src={url + '?preview=image'}
             alt=""
@@ -65,7 +68,12 @@ export function DocumentLink({
         >
           {image ? (
             <div className="document-preview">
-              <img src={url + '?preview=image'} alt={file.name} />
+              <LoadingImage
+                key={url}
+                src={url + '?preview=image'}
+                alt={file.name}
+                label={'Loading ' + file.name}
+              />
             </div>
           ) : file.mime === 'application/pdf' ? (
             <PdfPreview url={url} />

@@ -1,3 +1,4 @@
+import { PendingForm as Form } from '@/components/ui.tsx';
 import { purposes } from '@shared/visa-providers.ts';
 import { CountryPicker } from '@/components/countries.ts';
 import { Icon } from '@/components/icon.tsx';
@@ -21,7 +22,7 @@ import type { Pathway } from '@shared/domain.ts';
 import { factGroups } from '@shared/pathway-facts.ts';
 import type { ChecklistItem } from '@shared/types.ts';
 import { useState } from 'react';
-import { Form, Link, useActionData, useLoaderData, useNavigation } from 'react-router';
+import { Link, useActionData, useLoaderData, useNavigation } from 'react-router';
 
 export default function PathwayEditor() {
   const item: Partial<Pathway> = useLoaderData<typeof loader>() || {};
@@ -282,7 +283,7 @@ export default function PathwayEditor() {
               event.stopPropagation();
               const form = new FormData(event.currentTarget);
               const step: ChecklistItem = {
-                id: editingStep.id,
+                ...editingStep,
                 label: String(form.get('label')).trim(),
                 detail: String(form.get('detail')).trim(),
                 document: form.get('document') === 'on',

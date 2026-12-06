@@ -8,6 +8,7 @@ const requirement = z.object({
   document: z.boolean().default(false),
   documentTag: z.string().nullable().optional(),
   passport_countries: z.array(z.string()).optional(),
+  source: z.string().max(600).optional(),
 });
 export const pathwayPayload = z.object({
   id: z.string().optional(),
