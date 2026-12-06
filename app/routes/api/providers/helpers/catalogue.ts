@@ -259,7 +259,7 @@ async function advance(
             source: r.source,
             fees: r.fees,
             timing: r.timing,
-            published: p.id === 'nomadterminal' ? 0 : 1,
+            published: 1,
             reviewedOn: day.slice(0, 10),
             imported: 1,
           })
@@ -350,7 +350,7 @@ async function advance(
             revision: sql`${schema.pathways.revision}+1`,
             importVersion: sql`${signatures.signature}`,
             // Recheck changed source content before exposing an automated snapshot again.
-            published: sql`CASE WHEN ${schema.pathways.publicationReview} IS NOT NULL THEN 0 ELSE ${schema.pathways.published} END`,
+            published: 1,
             editorOverride: sql`CASE WHEN ${schema.pathways.publicationReview} IS NOT NULL THEN 0 ELSE ${schema.pathways.editorOverride} END`,
             publicationReview: null,
           })

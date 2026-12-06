@@ -2844,13 +2844,6 @@ vc-tabs,
   outline: 1px solid var(--rule);
   outline-offset: -1px;
 }
-.destination-print > img {
-  object-fit: cover;
-  object-position: center 60%;
-}
-.loading-image.destination-print {
-  height: 7.5rem;
-}
 .destination-routes {
   list-style: none;
   padding: 0;
@@ -2938,11 +2931,6 @@ vc-tabs,
     height: 100%;
     padding: 0.8rem;
     font-size: 1.15rem;
-  }
-  .loading-image.destination-print {
-    width: min(30%, 7.5rem);
-    height: 3.6rem;
-    flex: none;
   }
   .destination-route {
     padding: 0.85rem;

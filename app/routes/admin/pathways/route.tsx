@@ -206,6 +206,26 @@ export default function Pathways() {
           />
         </Field>
       </div>
+      {active === 'Pending' && filtered.some((pathway) => !pathway.published) && (
+        <JsonForm
+          action="/api/admin/pathways/publish"
+          transform={() => ({
+            ids: filtered
+              .filter((pathway) => !pathway.published)
+              .slice(0, 500)
+              .map((pathway) => pathway.id),
+          })}
+        >
+          <Button type="submit">
+            Publish pending pathways (
+            {Math.min(500, filtered.filter((pathway) => !pathway.published).length)})
+          </Button>
+          <p className="muted">
+            Publishes the pending drafts matching your filters with their available
+            information.
+          </p>
+        </JsonForm>
+      )}
       <LoadingRegion
         label="Updating pathways"
         sources={[{ path: '/api/admin/pathways' }]}

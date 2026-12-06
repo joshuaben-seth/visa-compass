@@ -10,6 +10,7 @@ import {
   openPathwayDetails,
   requestPathwayValidation,
   retryPublication,
+  publishPathways,
   restorePathway,
   updatePathway,
 } from './functions/index.ts';
@@ -17,6 +18,7 @@ const routes: ControllerRoutes = {
   '/api/pathways': { GET: listPathways },
   '/api/pathways/:pathwayId/open': { POST: openPathwayDetails },
   '/api/pathways/:pathwayId/validation-requests': { POST: requestPathwayValidation },
+  '/api/admin/pathways/publish': { POST: publishPathways },
   '/api/admin/pathways': { GET: listAdminPathways, POST: createPathway },
   '/api/admin/pathways/:pathwayId': { GET: getAdminPathway, PUT: updatePathway },
   '/api/admin/pathways/:pathwayId/retry-publication': { POST: retryPublication },

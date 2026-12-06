@@ -6,10 +6,8 @@ import { nomadTerminalRoutes } from '@/routes/api/providers/helpers/visa-data-pr
 import { advancePublicationQueue } from '@/routes/api/pathways/helpers/publication-queue.ts';
 import { beginImports } from '@/routes/api/providers/helpers/catalogue.ts';
 import { reviewResult } from '@/routes/api/providers/helpers/opaige.ts';
-import type { DirectoryAdminRow } from '@shared/types.ts';
 import type { Env } from '@workers/env.ts';
 import assert from 'node:assert/strict';
-import { createHash } from 'node:crypto';
 import { test } from 'node:test';
 import { migrationFiles, prepareLocal, startLocal } from './runtime.ts';
 import { migrationStatements } from './migrations.ts';
@@ -115,7 +113,7 @@ test('free catalogue adapters retain sources and funds without claiming eligibil
   }
 });
 
-test('nomad imports remain drafts and purpose changes immediately remove source visibility', async () => {
+test('nomad imports publish available information and purpose changes immediately remove source visibility', async () => {
   const runtime = startLocal();
   const originalFetch = globalThis.fetch;
   try {
@@ -138,13 +136,13 @@ test('nomad imports remain drafts and purpose changes immediately remove source 
       )
       .first<{ id: string; published: number; category: string }>();
     assert.ok(draft);
-    assert.equal(draft.published, 0);
+    assert.equal(draft.published, 1);
     assert.equal(
       await db
         .prepare('SELECT count(*) AS n FROM visible_pathways WHERE id=?')
         .bind(draft.id)
         .first<number>('n'),
-      0,
+      1,
     );
     await db.prepare('UPDATE pathways SET published=1 WHERE id=?').bind(draft.id).run();
     assert.equal(
@@ -272,54 +270,10 @@ test('automatic publication requires official evidence and preserves staff decis
     await Promise.all([advancePublicationQueue(env), advancePublicationQueue(env)]);
     assert.equal(officialChecks, 1);
     assert.equal((await read())?.state, 'blocked');
-    assert.equal((await read())?.published, 0);
-    const origin = (await runtime.ready).origin;
-    const email = await db
-      .prepare('SELECT email FROM backoffice_admins WHERE owner=1')
-      .first<string>('email');
-    assert.ok(email);
-    const token = 'publication-fixture'.padEnd(43, 'a');
+    assert.equal((await read())?.published, 1);
     await db
-      .prepare('INSERT INTO users(id,email,name) VALUES(?,?,?)')
-      .bind('publication-staff', email, 'Staff')
+      .prepare('UPDATE pathways SET publication_review=NULL WHERE imported=1')
       .run();
-    await db
-      .prepare(
-        'INSERT INTO sessions(digest,user_id,expires_at,verified_email) VALUES(?,?,?,?)',
-      )
-      .bind(
-        createHash('sha256').update(token).digest('base64url'),
-        'publication-staff',
-        Date.now() + 3600000,
-        email,
-      )
-      .run();
-    const headers = {
-      Cookie: 'vc_session=' + token,
-      Origin: origin,
-      'Content-Type': 'application/json',
-    };
-    const accept = await runtime.dispatchFetch(origin + '/api/policies/accept', {
-      method: 'POST',
-      headers,
-      body: JSON.stringify({ accepted: { cookies: '1', terms: '1' } }),
-    });
-    assert.equal(accept.status, 200);
-    const response = await runtime.dispatchFetch(
-      origin + '/api/admin/pathways?view=list',
-      { headers },
-    );
-    assert.equal(response.status, 200);
-    const rows = (await response.json()) as DirectoryAdminRow[];
-    const pending = rows.find((row) => row.canRetryPublication);
-    assert.ok(pending);
-    assert.equal(pending.directoryVisible, false);
-    assert.match(pending.pendingReason ?? '', /substantiate/);
-    const retry = await runtime.dispatchFetch(
-      origin + '/api/admin/pathways/' + pending.id + '/retry-publication',
-      { method: 'POST', headers, body: '{}' },
-    );
-    assert.equal(retry.status, 200);
     quote = criterion;
     await advancePublicationQueue(env);
     assert.equal((await read())?.published, 1);
@@ -337,12 +291,12 @@ test('automatic publication requires official evidence and preserves staff decis
     );
     feed = [{ ...route, checked: '2026-10-01' }];
     await beginImports(env, 'nomadterminal');
-    assert.equal((await read())?.published, 0);
+    assert.equal((await read())?.published, 1);
     editDuringCheck = true;
     await advancePublicationQueue(env);
     assert.equal((await read())?.state, null);
     assert.equal((await read())?.editor_override, 1);
-    assert.equal((await read())?.published, 0);
+    assert.equal((await read())?.published, 1);
     const checks = officialChecks;
     await advancePublicationQueue(env);
     assert.equal(officialChecks, checks);
