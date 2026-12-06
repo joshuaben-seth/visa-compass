@@ -1207,12 +1207,15 @@ destination-picker {
 .country-menu > button {
   flex: none;
 }
+.country-menu > input[type='search'] {
+  font-size: max(1rem, 16px);
+}
 .country-options {
   min-height: 0;
   overflow-y: auto;
   overscroll-behavior: contain;
 }
-.country-options [role='status'] {
+.country-menu [role='status'] {
   padding: 0.75rem 0.5rem;
 }
 .country-option {
