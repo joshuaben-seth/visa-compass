@@ -1,5 +1,5 @@
 export interface PublicationReview {
-  state: 'checking' | 'retry' | 'blocked' | 'verified' | 'enriched';
+  state: 'queued' | 'checking' | 'retry' | 'blocked' | 'verified' | 'enriched';
   reason: string;
   checkedAt: number;
   nextAt: number;

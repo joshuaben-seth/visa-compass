@@ -11,7 +11,9 @@ export const retryPublication = endpoint(
     const id = identifier(params.pathwayId, 'pathway');
     const result = await db
       .update(pathways)
-      .set({ publicationReview: null })
+      .set({
+        publicationReview: sql`json_set(${pathways.publicationReview}, '$.state', 'queued', '$.reason', 'Queued for verification against the official route page.', '$.nextAt', 0, '$.failures', 0)`,
+      })
       .where(
         and(
           eq(pathways.id, id),
