@@ -2805,7 +2805,12 @@ vc-tabs,
   border-top: 2px solid var(--wine);
   background: var(--sheet);
 }
-.destination-cover h2 {
+.destination-toggle {
+  width: 100%;
+  min-height: 44px;
+  border: 0;
+  background: transparent;
+  text-align: start;
   display: flex;
   gap: 0.7rem;
   align-items: center;
@@ -2813,6 +2818,23 @@ vc-tabs,
   font: 600 clamp(1.25rem, 2vw, 1.6rem)/1.15 var(--display);
   letter-spacing: -0.04em;
   padding: 1rem;
+}
+.destination-toggle .icon {
+  margin-inline-start: auto;
+  flex: none;
+}
+.destination-toggle[aria-expanded='true'] .icon {
+  transform: rotate(180deg);
+}
+.destination-toggle:is(:hover, :focus-visible) {
+  background: var(--wash);
+  color: var(--wine);
+}
+.destination-group[data-collapsed] {
+  align-self: start;
+}
+.destination-group.many-routes[data-collapsed] {
+  display: block;
 }
 .destination-flag {
   flex: none;
@@ -2909,6 +2931,11 @@ vc-tabs,
     background: var(--wash);
   }
   .destination-cover h2 {
+    flex: 1;
+    min-width: 0;
+  }
+  .destination-toggle {
+    height: 100%;
     padding: 0.8rem;
     font-size: 1.15rem;
   }
