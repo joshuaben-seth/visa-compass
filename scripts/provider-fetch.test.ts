@@ -54,7 +54,9 @@ test('provider requests work in Workers and reject redirects without following t
     compatibilityDate: settings.compatibilityDate,
     compatibilityFlags: ['nodejs_compat'],
     r2Buckets: ['DOCUMENTS'],
-    outboundService: async (request: Pick<Request, 'url'>) => {
+    outboundService: async (request: Pick<Request, 'url' | 'arrayBuffer'>) => {
+      // Consume uploads before replying, as the upstream service does.
+      await request.arrayBuffer();
       requested.push(request.url);
       const url = new URL(request.url);
       // Return a successful upload-link response so redirects on the PUT are tested.

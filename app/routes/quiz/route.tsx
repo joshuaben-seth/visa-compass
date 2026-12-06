@@ -160,10 +160,22 @@ export function Quiz({
           )}
           {step < quizSteps.length - 1 ? (
             <>
-              <Button className="text-action" onClick={skip}>
+              <Button
+                className="text-action"
+                onClick={(event) => {
+                  event.preventDefault();
+                  skip();
+                }}
+              >
                 Skip question
               </Button>
-              <Button onClick={() => setStep(step + 1)} disabled={!hasAnswer}>
+              <Button
+                onClick={(event) => {
+                  event.preventDefault();
+                  setStep(step + 1);
+                }}
+                disabled={!hasAnswer}
+              >
                 Continue
               </Button>
             </>
