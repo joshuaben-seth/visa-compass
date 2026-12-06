@@ -20,6 +20,7 @@ export interface ApiContext {
   user: Member | null;
   guest: ReturnType<typeof guestIdentity>;
   subject: string;
+  country?: string;
 }
 
 export interface Options {
@@ -49,7 +50,7 @@ export function endpoint<Config extends Options, Result>(
     JsonResponse<ResponseValue<Result>>
   > => {
     try {
-      const { env, ctx } = context.get(cloudflareContext);
+      const { env, ctx, country } = context.get(cloudflareContext);
       const mutation = !['GET', 'HEAD'].includes(request.method);
       if (
         mutation &&
@@ -89,6 +90,9 @@ export function endpoint<Config extends Options, Result>(
           user,
           guest,
           subject,
+          country:
+            country ??
+            (typeof request.cf?.country === 'string' ? request.cf.country : undefined),
         } as EndpointContext<Config>);
         return respond(result);
       };

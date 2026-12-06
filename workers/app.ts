@@ -33,7 +33,12 @@ export default {
     let response: Response;
     try {
       const context = new RouterContextProvider();
-      context.set(cloudflareContext, { env, ctx });
+      context.set(cloudflareContext, {
+        env,
+        ctx,
+        country:
+          typeof request.cf?.country === 'string' ? request.cf.country : undefined,
+      });
       context.set(nonceContext, nonce);
       context.set(visitorContext, guestIdentity(request));
       response = await handle(request, context);

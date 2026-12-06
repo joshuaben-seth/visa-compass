@@ -317,6 +317,7 @@ test(
           );
         if (data !== undefined) requestHeaders.set('Content-Type', 'application/json');
         const response = await runtime.dispatchFetch(origin + path, {
+          cf: { country: 'US' },
           method,
           headers: requestHeaders,
           body: file ?? (data === undefined ? undefined : JSON.stringify(data)),
@@ -1014,7 +1015,7 @@ test(
     await publish('NG', 'NGN', '12000');
     assert.equal(
       (await staff.call('/api/admin/billing/preview?country=NG')).price.currency,
-      'USD',
+      'NGN',
     );
     await publish('CA', 'USD', '8');
     assert.equal(
