@@ -8,7 +8,12 @@ import { memberResource } from '@/routes/api/shared/resource.ts';
 import { factGroups } from '@shared/pathway-facts.ts';
 import type { DirectoryAdminRow } from '@shared/types.ts';
 import { useEffect, useState } from 'react';
-import { type LoaderFunctionArgs, Link, useLoaderData } from 'react-router';
+import {
+  type LoaderFunctionArgs,
+  Link,
+  useLoaderData,
+  useSearchParams,
+} from 'react-router';
 
 export async function loader(args: LoaderFunctionArgs) {
   return memberResource(args, '/api/admin/pathways?view=list', listAdminPathways);
@@ -26,11 +31,20 @@ const groupOptions: [string, string][] = [
   ),
 ];
 const publication = (pathway: DirectoryAdminRow) =>
-  pathway.archived ? 'Archived' : pathway.published ? 'Published' : 'Draft';
+  pathway.archived
+    ? 'Archived'
+    : (pathway.directoryVisible ?? pathway.published)
+      ? 'Published'
+      : 'Pending';
 
 export default function Pathways() {
   const pathways = useLoaderData<typeof loader>() ?? [];
   const session = useSession();
+  const [params] = useSearchParams();
+  const statuses = ['Published', 'Pending', 'Archived'];
+  const active =
+    statuses.find((status) => status.toLowerCase() === params.get('status')) ??
+    'Published';
   const [countries, setCountries] = useState<string[]>([]);
   const [query, setQuery] = useState('');
   const [grouping, setGrouping] = useState('country');
@@ -49,6 +63,7 @@ export default function Pathways() {
   const filtered = pathways
     .filter(
       (pathway) =>
+        publication(pathway) === active &&
         (!countries.length || countries.includes(pathway.country_code)) &&
         pathway.title.toLowerCase().includes(query.trim().toLowerCase()),
     )
@@ -82,21 +97,62 @@ export default function Pathways() {
                 .filter(Boolean)
                 .join(' · ')}
             </p>
+            {active === 'Pending' && <p>{pathway.pendingReason}</p>}
+            {pathway.publicationCheckedAt && (
+              <p className="muted">
+                Last checked{' '}
+                {new Date(pathway.publicationCheckedAt)
+                  .toISOString()
+                  .slice(0, 16)
+                  .replace('T', ' ')}{' '}
+                UTC
+              </p>
+            )}
+            {pathway.publicationEvidence?.length ? (
+              <details>
+                <summary>Verification evidence</summary>
+                {pathway.publicationEvidence.map((quote, index) => (
+                  <p key={index}>{quote}</p>
+                ))}
+              </details>
+            ) : null}
           </div>
-          {pathway.archived ? (
-            <JsonForm action={'/api/admin/pathways/' + pathway.id + '/restore'}>
-              <Button type="submit" className="button button-outline">
-                Restore as draft
-              </Button>
-            </JsonForm>
-          ) : (
-            <Link
-              className="button button-outline"
-              to={'/admin/pathways/' + pathway.id + '/edit'}
-            >
-              Edit
-            </Link>
-          )}
+          <div className="row">
+            {active === 'Pending' &&
+              pathway.publicationSource?.startsWith('https://') && (
+                <a
+                  className="source"
+                  href={pathway.publicationSource}
+                  target="_blank"
+                  rel="noreferrer"
+                >
+                  Open source
+                </a>
+              )}
+            {active === 'Pending' && pathway.canRetryPublication && (
+              <JsonForm
+                action={'/api/admin/pathways/' + pathway.id + '/retry-publication'}
+              >
+                <Button className="button button-outline" type="submit">
+                  Retry verification
+                </Button>
+              </JsonForm>
+            )}
+            {pathway.archived ? (
+              <JsonForm action={'/api/admin/pathways/' + pathway.id + '/restore'}>
+                <Button type="submit" className="button button-outline">
+                  Restore as draft
+                </Button>
+              </JsonForm>
+            ) : (
+              <Link
+                className="button button-outline"
+                to={'/admin/pathways/' + pathway.id + '/edit'}
+              >
+                {active === 'Pending' ? 'Review pathway' : 'Edit'}
+              </Link>
+            )}
+          </div>
         </li>
       ))}
     </ul>
@@ -109,6 +165,19 @@ export default function Pathways() {
           New pathway
         </Link>
       </div>
+      <nav className="admin-tabs" aria-label="Pathway publication status">
+        {statuses.map((status) => (
+          <Link
+            key={status}
+            to={'?status=' + status.toLowerCase()}
+            preventScrollReset
+            aria-current={active === status ? 'page' : undefined}
+          >
+            {status} (
+            {pathways.filter((pathway) => publication(pathway) === status).length})
+          </Link>
+        ))}
+      </nav>
       <div className="fields directory-tools">
         <Field label="Countries">
           <CountryPicker
@@ -153,7 +222,11 @@ export default function Pathways() {
               .map(([name, items]) => (
                 <details
                   key={grouping + ':' + name}
-                  open={countries.length > 0 || Boolean(query) ? true : undefined}
+                  open={
+                    active === 'Pending' || countries.length > 0 || Boolean(query)
+                      ? true
+                      : undefined
+                  }
                 >
                   <summary>
                     <span>

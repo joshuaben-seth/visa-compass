@@ -9,7 +9,10 @@ import type {
 import type { InferSelectModel } from 'drizzle-orm';
 import type { ChecklistItem } from './types.ts';
 
-export type PathwayRecord = InferSelectModel<typeof pathways, { dbColumnNames: true }>;
+export type PathwayRecord = Omit<
+  InferSelectModel<typeof pathways, { dbColumnNames: true }>,
+  'publication_review'
+>;
 export type DocumentRecord = InferSelectModel<
   typeof documents,
   { dbColumnNames: true }
