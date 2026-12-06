@@ -2941,3 +2941,26 @@ vc-tabs,
   margin: 1rem;
   color: var(--muted);
 }
+
+.whatsapp-help {
+  color: var(--wine);
+  background: var(--paper);
+  border: 1px solid var(--rule);
+  flex: none;
+}
+@media (min-width: 768px) {
+  .whatsapp-help {
+    position: fixed;
+    top: 0.75rem;
+    right: var(--gutter);
+    z-index: 4;
+  }
+  #main {
+    padding-top: 4rem;
+  }
+}
+@media (max-width: 767px) {
+  .whatsapp-help {
+    margin-inline-start: auto;
+  }
+}

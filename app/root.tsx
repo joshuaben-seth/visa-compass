@@ -1,3 +1,4 @@
+import { WhatsAppHelpdesk } from '@/components/whatsapp-help.tsx';
 import { LoadingOutlet } from '@/components/route-loading.tsx';
 import { Icon } from '@/components/icon.tsx';
 import { LanguageChooser } from '@/components/language.tsx';
@@ -239,6 +240,7 @@ export default function App() {
               </Link>
             )}
           </nav>
+          <WhatsAppHelpdesk />
           <LanguageChooser
             enabled={Boolean(session.translationEnabled)}
             excluded={privatePage}

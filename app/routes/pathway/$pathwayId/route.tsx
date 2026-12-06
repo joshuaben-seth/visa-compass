@@ -1,17 +1,9 @@
+import { WhatsAppHelp } from '@/components/whatsapp-help.tsx';
 import { PendingForm as Form } from '@/components/ui.tsx';
 import { CountryPicker, countryName } from '@/components/countries.ts';
 import { Icon } from '@/components/icon.tsx';
 import { CountryPrint } from '@/components/pathway-card.tsx';
-import {
-  Button,
-  ErrorMessage,
-  Field,
-  JsonForm,
-  Modal,
-  PageHead,
-  Panel,
-  TextArea,
-} from '@/components/ui.tsx';
+import { Button, ErrorMessage, Field, PageHead, Panel } from '@/components/ui.tsx';
 import { Upgrade } from '@/components/upgrade.tsx';
 import { formatDate } from '@/lib/format.ts';
 import { useSession } from '@/lib/session.ts';
@@ -21,7 +13,7 @@ import { apiRequest } from '@/routes/api/shared/resource.ts';
 import { SignIn } from '@/routes/sign-in/route.tsx';
 import { factGroups } from '@shared/pathway-facts.ts';
 import { hasPreparationChecklist } from '@shared/preparation.ts';
-import { useEffect, useState } from 'react';
+import { useEffect } from 'react';
 import {
   Link,
   data,
@@ -66,7 +58,6 @@ export default function Pathway() {
   const session = useSession();
   const { pathwayId } = useParams();
   const navigation = useNavigation();
-  const [revalidation, setRevalidation] = useState(false);
   useEffect(() => {
     if (result.gate === 'signup')
       sessionStorage.setItem('vc-return', 'pathway/' + pathwayId);
@@ -280,38 +271,10 @@ export default function Pathway() {
                 , CC BY 4.0. Adapted for VisaCompass.
               </p>
             )}
-            <Button
-              className="button button-outline"
-              onClick={() => setRevalidation(true)}
-            >
-              Request manual help
-            </Button>
+            <WhatsAppHelp title={p.title + ' (' + countryName(p.country_code) + ')'} />
           </Panel>
         </div>
       </div>
-      {revalidation && (
-        <Modal title="Request manual help" onClose={() => setRevalidation(false)}>
-          {session.user ? (
-            <JsonForm
-              action={'/api/pathways/' + p.id + '/validation-requests'}
-              onSuccess={() => setRevalidation(false)}
-            >
-              <Field label="What would you like us to check?">
-                <TextArea name="reason" maxLength={600} rows={3} />
-              </Field>
-              <Button type="submit">Send request</Button>
-            </JsonForm>
-          ) : (
-            <Link
-              className="button"
-              to="/sign-in"
-              onClick={() => sessionStorage.setItem('vc-return', 'pathway/' + p.id)}
-            >
-              Sign in
-            </Link>
-          )}
-        </Modal>
-      )}
     </>
   );
 }
