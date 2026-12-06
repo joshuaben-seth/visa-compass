@@ -106,7 +106,18 @@ export function nomadTerminalRoutes(input: unknown): VisaRecord[] {
         ],
         source,
         checklistAvailable: false,
-        facts: {},
+        facts: {
+          ...(programme.duration.amount != null &&
+          programme.duration.period === 'months'
+            ? { stay_months: programme.duration.amount }
+            : {}),
+          ...(programme.governmentFee.amount != null && programme.governmentFee.currency
+            ? {
+                fee_amount: programme.governmentFee.amount,
+                fee_currency: programme.governmentFee.currency,
+              }
+            : {}),
+        },
         passports: [],
         residences: [],
         rules: [],

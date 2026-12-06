@@ -2851,12 +2851,42 @@ vc-tabs,
 }
 .destination-route {
   color: var(--ink);
-  display: grid;
-  grid-template-columns: minmax(0, 1fr) auto;
-  align-items: start;
-  gap: 0.35rem 0.8rem;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 0.65rem;
   padding: 1rem;
   text-decoration: none;
+}
+.route-cta {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.5rem;
+  color: var(--wine);
+  font-weight: 650;
+  text-decoration: underline;
+  text-underline-offset: 0.2em;
+  margin-top: auto;
+}
+@media (min-width: 768px) {
+  .destination-toggle {
+    height: 5rem;
+  }
+  .destination-route {
+    height: 24rem;
+  }
+  .destination-route h3,
+  .destination-route p {
+    display: -webkit-box;
+    -webkit-box-orient: vertical;
+    overflow: hidden;
+  }
+  .destination-route h3 {
+    -webkit-line-clamp: 3;
+  }
+  .destination-route p {
+    -webkit-line-clamp: 6;
+  }
 }
 .destination-route .route-purpose {
   grid-column: 1 / -1;
