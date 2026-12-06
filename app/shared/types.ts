@@ -21,6 +21,7 @@ export interface ChecklistItem {
 }
 
 export interface PathwayCard {
+  overview?: string;
   id: string;
   title: string;
   country: string;

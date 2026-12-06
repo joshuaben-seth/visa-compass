@@ -30,10 +30,6 @@ export function DestinationResults({ pathways }: { pathways: PathwayCard[] }) {
         const expanded = !collapsedCountries.has(code);
         const panelId = 'destination-routes-' + code;
         const first = routes[0];
-        const sharedSummary =
-          routes.length > 1 && routes.every((route) => route.summary === first.summary)
-            ? first.summary
-            : '';
         return (
           <section
             className={'destination-group' + (routes.length > 1 ? ' many-routes' : '')}
@@ -62,15 +58,16 @@ export function DestinationResults({ pathways }: { pathways: PathwayCard[] }) {
               </h2>
             </div>
             <div id={panelId} hidden={!expanded}>
-              {sharedSummary && <p className="destination-summary">{sharedSummary}</p>}
               <ul className="destination-routes">
                 {routes.map((route) => (
                   <li key={route.id}>
                     <Link to={'/pathway/' + route.id} className="destination-route">
                       <span className="route-purpose">{route.category}</span>
                       <h3>{route.title}</h3>
-                      <Icon name="next" />
-                      {!sharedSummary && route.summary && <p>{route.summary}</p>}
+                      <p>{route.overview ?? route.summary}</p>
+                      <span className="route-cta">
+                        View details <Icon name="next" />
+                      </span>
                     </Link>
                   </li>
                 ))}
