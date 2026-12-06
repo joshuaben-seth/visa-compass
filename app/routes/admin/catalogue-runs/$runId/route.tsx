@@ -78,6 +78,14 @@ export default function CatalogueRun() {
         {run.reason && (
           <p className={run.status === 'failed' ? 'error' : 'notice'}>{run.reason}</p>
         )}
+        {run.checklistModel && (
+          <p>
+            Checklist agent · {run.checklistModel} · {run.checklistItems} extracted{' '}
+            {run.checklistItems === 1 ? 'item' : 'items'} · {run.checklistFailures}{' '}
+            {run.checklistFailures === 1 ? 'record' : 'records'} with extraction errors
+          </p>
+        )}
+        {run.checklistIssue && <p className="notice">{run.checklistIssue}</p>}
         {run.lastRetry && <p>Last retry reason · {run.lastRetry}</p>}
         {run.retryAt && <p>Eligible for retry from {formatDate(run.retryAt, true)}.</p>}
       </Panel>

@@ -21,6 +21,7 @@ export const getProviderSettings = endpoint({ admin: 'providers' }, async ({ env
           enabled: schema.visaProviders.enabled,
           purposes: schema.visaProviders.purposes,
           ttl_days: schema.visaProviders.ttlDays,
+          checklist_model: schema.visaProviders.checklistModel,
           refresh_count: schema.visaProviders.refreshCount,
           refresh_period: schema.visaProviders.refreshPeriod,
           next_import_at: schema.visaProviders.nextImportAt,
@@ -172,6 +173,7 @@ export const getProviderSettings = endpoint({ admin: 'providers' }, async ({ env
     attention,
     refunds,
     checkoutReady: checkoutReady(env),
+    checklistAgentReady: Boolean(env.OPENROUTER_API_KEY),
     offers: offers.map((o) => {
       try {
         return { ...o, price: offerPrice(o) };

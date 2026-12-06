@@ -1,3 +1,4 @@
+import type { ChecklistItem } from '@shared/types.ts';
 import { sql } from 'drizzle-orm';
 import {
   index,
@@ -29,6 +30,7 @@ export const visaProviders = sqliteTable('visa_providers', {
   refreshPeriod: text('refresh_period', { enum: ['day', 'week'] })
     .notNull()
     .default('day'),
+  checklistModel: text('checklist_model'),
   nextImportAt: integer('next_import_at').notNull().default(0),
   activeRun: text('active_run'),
   checkedAt: text('checked_at'),
@@ -50,6 +52,11 @@ export const visaSources = sqliteTable(
       .notNull()
       .references(() => pathways.id),
     payload: text('payload').notNull(),
+    checklist: text('checklist', { mode: 'json' }).$type<{
+      key: string;
+      checkedAt: number;
+      items: ChecklistItem[];
+    }>(),
     expires: text('expires').notNull(),
     needsMapping: integer('needs_mapping')
       .notNull()
@@ -246,6 +253,10 @@ export const catalogueRuns = sqliteTable(
     retryAt: integer('retry_at'),
     reason: text('reason'),
     records: integer('records'),
+    checklistModel: text('checklist_model'),
+    checklistItems: integer('checklist_items').notNull().default(0),
+    checklistFailures: integer('checklist_failures').notNull().default(0),
+    checklistIssue: text('checklist_issue'),
   },
   (table) => [index('catalogue_runs_created').on(table.createdAt, table.id)],
 );

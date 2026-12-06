@@ -216,6 +216,16 @@ export default function Application() {
                   </div>
                   <div className="task-content">
                     <p className="muted">{item.detail}</p>
+                    {item.source && (
+                      <a
+                        className="source"
+                        href={item.source}
+                        target="_blank"
+                        rel="noreferrer"
+                      >
+                        Official guidance
+                      </a>
+                    )}
                     {item.passport_countries?.length ? (
                       <p className="muted">
                         For passports from{' '}

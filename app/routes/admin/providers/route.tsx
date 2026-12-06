@@ -68,6 +68,9 @@ export default function Providers() {
                 : ''}
             </p>
           )}
+          {provider.id !== 'opaige' && (
+            <p>Checklist agent · {provider.checklist_model || 'Off'}</p>
+          )}
           {provider.last_error && <p role="alert">{provider.last_error}</p>}
           <SidePanel title={'Manage ' + names[provider.id]}>
             <JsonForm
@@ -82,6 +85,8 @@ export default function Providers() {
                   provider.id === 'opaige'
                     ? provider.refresh_count
                     : Number(form.get('refresh_count')),
+                checklist_model:
+                  provider.id === 'opaige' ? undefined : form.get('checklist_model'),
                 refresh_period:
                   provider.id === 'opaige'
                     ? provider.refresh_period
@@ -127,6 +132,22 @@ export default function Providers() {
               </Field>
               {provider.id !== 'opaige' && (
                 <>
+                  <Field
+                    label="Checklist agent model"
+                    hint="Enter an OpenRouter model ID to extract supported documents during refreshes. Leave blank to turn extraction off. Choose a model that supports web search to read official route guidance."
+                  >
+                    <Input
+                      name="checklist_model"
+                      defaultValue={provider.checklist_model ?? ''}
+                      placeholder="provider/model"
+                      maxLength={180}
+                    />
+                  </Field>
+                  {!result.checklistAgentReady && (
+                    <p className="notice">
+                      Set OPENROUTER_API_KEY on the server to use the checklist agent.
+                    </p>
+                  )}
                   <Field label="Catalogue refreshes per period">
                     <Input
                       name="refresh_count"

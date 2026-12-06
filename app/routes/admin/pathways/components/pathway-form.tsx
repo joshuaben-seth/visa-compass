@@ -282,7 +282,7 @@ export default function PathwayEditor() {
               event.stopPropagation();
               const form = new FormData(event.currentTarget);
               const step: ChecklistItem = {
-                id: editingStep.id,
+                ...editingStep,
                 label: String(form.get('label')).trim(),
                 detail: String(form.get('detail')).trim(),
                 document: form.get('document') === 'on',

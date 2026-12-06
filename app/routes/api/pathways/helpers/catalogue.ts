@@ -187,6 +187,7 @@ export async function readPathwaySubmission(
       detail: text(item.detail, 500, 'Checklist guidance'),
       documentTag: checklistTag(item),
       document: item.document === true,
+      ...(item.source ? { source: checkedSource(item.source) } : {}),
     };
   });
   if (new Set(requirements.map((item) => item.id)).size !== requirements.length)

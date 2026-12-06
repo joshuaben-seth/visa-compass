@@ -46,7 +46,12 @@ export function sourceURL(value: unknown) {
   } catch {}
 }
 
-export async function provider(env: Env, path: string, data?: unknown) {
+export async function provider(
+  env: Env,
+  path: string,
+  data?: unknown,
+  timeout = 150000,
+) {
   const response = await fetch('https://openrouter.ai/api/v1/' + path, {
     method: data ? 'POST' : 'GET',
     headers: {
@@ -54,7 +59,7 @@ export async function provider(env: Env, path: string, data?: unknown) {
       'Content-Type': 'application/json',
     },
     body: data ? JSON.stringify(data) : undefined,
-    signal: AbortSignal.timeout(150000),
+    signal: AbortSignal.timeout(timeout),
   }).catch(() => {
     throw new HttpError(503, 'OpenRouter did not respond. You can retry this search.');
   });

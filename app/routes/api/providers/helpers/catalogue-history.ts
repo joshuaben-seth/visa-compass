@@ -89,6 +89,10 @@ export function insertCatalogueRun(
         retryAt: sql<null>`NULL`.as('retry_at'),
         reason: sql<null>`NULL`.as('reason'),
         records: sql<null>`NULL`.as('records'),
+        checklistModel: visaProviders.checklistModel,
+        checklistItems: sql<number>`0`.as('checklist_items'),
+        checklistFailures: sql<number>`0`.as('checklist_failures'),
+        checklistIssue: sql<null>`NULL`.as('checklist_issue'),
       })
       .from(visaProviders)
       .where(condition),

@@ -1,3 +1,4 @@
+import { extractProviderChecklists } from './checklist-agent.ts';
 import { providerDefinitions } from '@shared/visa-providers.ts';
 import { createCatalogueProvider } from './visa-data-providers/index.ts';
 import { CatalogueError } from './visa-data-providers/catalogue-error.ts';
@@ -88,7 +89,16 @@ async function canonical(
 
 async function advance(
   env: Env,
-  p: Pick<VisaProvider, 'id' | 'run_id' | 'cursor' | 'ttl_days' | 'purposes'>,
+  p: Pick<
+    VisaProvider,
+    | 'id'
+    | 'run_id'
+    | 'cursor'
+    | 'ttl_days'
+    | 'purposes'
+    | 'active_run'
+    | 'checklist_model'
+  >,
 ) {
   const runId = p.run_id;
   if (!runId || !p.cursor) return;
@@ -199,8 +209,24 @@ async function advance(
       .all();
     const batch: BatchItem<'sqlite'>[] = [];
     const day = new Date().toISOString();
-    for (const r of records) {
-      if (!p.purposes.includes(r.category)) continue;
+    const extracted = await extractProviderChecklists(
+      env,
+      p,
+      records.filter((record) => p.purposes.includes(record.category)),
+    );
+    const checklistItems = extracted.reduce(
+      (total, entry) => total + (entry.cache?.items.length ?? 0),
+      0,
+    );
+    const checklistFailures = extracted.filter((entry) => entry.issue).length;
+    const checklistIssue = extracted.find((entry) => entry.issue)?.issue;
+    const progress = {
+      pages: pageCompleted,
+      checklistItems: sql`${run.checklistItems} + ${checklistItems}`,
+      checklistFailures: sql`${run.checklistFailures} + ${checklistFailures}`,
+      checklistIssue: sql`coalesce(${checklistIssue ?? null}, ${run.checklistIssue})`,
+    };
+    for (const { record: r, cache } of extracted) {
       const { id: path, ambiguous } = await canonical(r, aliases, known);
       if (!known.some((p) => p.id === path))
         known.push({
@@ -245,6 +271,7 @@ async function advance(
             externalId: r.external,
             pathwayId: path,
             payload: JSON.stringify(r),
+            checklist: cache,
             expires: new Date(expiry).toISOString(),
             needsMapping: Number(ambiguous),
           })
@@ -257,6 +284,7 @@ async function advance(
             set: {
               pathwayId: sql`excluded.pathway_id`,
               payload: sql`excluded.payload`,
+              checklist: sql`excluded.checklist`,
               expires: sql`excluded.expires`,
               needsMapping: sql`excluded.needs_mapping`,
             },
@@ -269,7 +297,7 @@ async function advance(
       if (JSON.stringify(next) === p.cursor)
         throw new CatalogueError('Provider repeated a catalogue page.');
       await db.batch([
-        db.update(run).set({ pages: pageCompleted }).where(currentRun),
+        db.update(run).set(progress).where(currentRun),
         db
           .update(schema.visaProviders)
           .set({ cursor: JSON.stringify(next), leaseUntil: 0, lastError: null })
@@ -293,7 +321,7 @@ async function advance(
           .update(run)
           .set({
             status: 'succeeded',
-            pages: pageCompleted,
+            ...progress,
             finishedAt: Date.now(),
             records: db.$count(
               schema.visaSources,
@@ -416,6 +444,7 @@ export async function advanceImports(env: Env) {
       ttl_days: schema.visaProviders.ttlDays,
       purposes: schema.visaProviders.purposes,
       active_run: schema.visaProviders.activeRun,
+      checklist_model: schema.visaProviders.checklistModel,
       checked_at: schema.visaProviders.checkedAt,
       last_error: schema.visaProviders.lastError,
       run_id: schema.visaProviders.runId,
