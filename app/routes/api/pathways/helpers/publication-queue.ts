@@ -4,14 +4,24 @@ import type { VisaRecord } from '@shared/domain.ts';
 import type { PublicationReview } from '@shared/publication.ts';
 import type { Env } from '@workers/env.ts';
 import { and, asc, eq, exists, isNull, or, sql } from 'drizzle-orm';
-import {
-  PublicationClosed,
-  PublicationHold,
-  verifyPublication,
-} from './publication-evidence.ts';
+import { PublicationHold, verifyPublication } from './publication-evidence.ts';
 
 export async function advancePublicationQueue(env: Env) {
   const db = database(env.DB);
+  await db
+    .update(pathways)
+    .set({
+      published: 1,
+      revision: sql`${pathways.revision}+1`,
+    })
+    .where(
+      and(
+        eq(pathways.imported, 1),
+        eq(pathways.archived, 0),
+        eq(pathways.published, 0),
+      ),
+    )
+    .run();
   const now = Date.now();
   const due = sql<number>`coalesce(json_extract(${pathways.publicationReview}, '$.nextAt'),0)`;
   const state = sql<string>`json_extract(${pathways.publicationReview}, '$.state')`;
@@ -19,14 +29,17 @@ export async function advancePublicationQueue(env: Env) {
     eq(pathways.imported, 1),
     eq(pathways.archived, 0),
     or(
-      and(eq(pathways.published, 0), eq(pathways.editorOverride, 0)),
-      and(eq(pathways.published, 1), eq(pathways.editorOverride, 1)),
+      eq(pathways.editorOverride, 0),
+      and(
+        eq(pathways.published, 1),
+        eq(pathways.editorOverride, 1),
+        sql`${pathways.publicationReview} is not null`,
+      ),
     ),
     or(
       isNull(pathways.publicationReview),
       sql`${state} in ('queued','checking','retry','verified')`,
     ),
-    or(eq(pathways.published, 0), sql`${pathways.publicationReview} is not null`),
     sql`${due} <= ${now}`,
   );
   const active = and(
@@ -99,7 +112,7 @@ export async function advancePublicationQueue(env: Env) {
         .run();
       if (!claim.meta.changes) return;
       const owned = and(current, eq(pathways.publicationReview, lease));
-      const enrichment = Boolean(row.published);
+      const enrichment = row.review?.state === 'verified';
       try {
         if (!env.OPENROUTER_API_KEY) throw new Error('OpenRouter is not configured.');
         const verified = await verifyPublication(
@@ -171,13 +184,6 @@ export async function advancePublicationQueue(env: Env) {
         await db
           .update(pathways)
           .set({
-            ...(enrichment && error instanceof PublicationClosed
-              ? {
-                  published: 0,
-                  editorOverride: 0,
-                  revision: sql`${pathways.revision}+1`,
-                }
-              : {}),
             publicationReview: {
               ...lease,
               state: blocked ? 'blocked' : 'retry',

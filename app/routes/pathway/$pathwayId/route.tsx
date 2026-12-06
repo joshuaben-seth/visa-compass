@@ -111,7 +111,10 @@ export default function Pathway() {
             <h2>Overview</h2>
             <p>{p.summary}</p>
             <h3>Eligibility to check</h3>
-            <p>{p.eligibility}</p>
+            <p>
+              {p.eligibility ||
+                'Eligibility requirements are unconfirmed. Request manual help to check your circumstances.'}
+            </p>
             {p.passport_countries?.length > 0 ? (
               <p>
                 <strong>Listed passport countries</strong>{' '}
@@ -247,7 +250,7 @@ export default function Pathway() {
               )}
             </section>
             {p.fees && <p>{p.fees}</p>}
-            {p.timing && <p>{p.timing}</p>}
+            <p>{p.timing || 'Processing time is unconfirmed.'}</p>
             {p.source && (
               <a className="source" href={p.source} target="_blank" rel="noreferrer">
                 Read official guidance
@@ -255,7 +258,12 @@ export default function Pathway() {
             )}
           </Panel>
           <Panel className="flow">
-            <h3>Source review</h3>
+            <h3>Information and manual help</h3>
+            <p>
+              Some details may still need checking. Published information can be
+              incomplete. Use the official guidance or request help from our team before
+              applying.
+            </p>
             <p>Source last reviewed: {formatDate(p.reviewed_on)}</p>
             {p.variants?.some(
               (variant: { provider: string }) => variant.provider === 'nomadterminal',
@@ -276,13 +284,13 @@ export default function Pathway() {
               className="button button-outline"
               onClick={() => setRevalidation(true)}
             >
-              Request revalidation
+              Request manual help
             </Button>
           </Panel>
         </div>
       </div>
       {revalidation && (
-        <Modal title="Request revalidation" onClose={() => setRevalidation(false)}>
+        <Modal title="Request manual help" onClose={() => setRevalidation(false)}>
           {session.user ? (
             <JsonForm
               action={'/api/pathways/' + p.id + '/validation-requests'}

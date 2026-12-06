@@ -2,7 +2,6 @@ import { useState } from 'react';
 import { Button } from '@/components/ui.tsx';
 import { Link } from 'react-router';
 import type { PathwayCard } from '@shared/types.ts';
-import { CountryPrint } from '@/components/pathway-card.tsx';
 import { Icon } from '@/components/icon.tsx';
 
 export function DestinationResults({ pathways }: { pathways: PathwayCard[] }) {
@@ -35,7 +34,6 @@ export function DestinationResults({ pathways }: { pathways: PathwayCard[] }) {
           routes.length > 1 && routes.every((route) => route.summary === first.summary)
             ? first.summary
             : '';
-        const hasPrint = first.image_id || ['AU', 'GB', 'CA', 'DE'].includes(code);
         return (
           <section
             className={'destination-group' + (routes.length > 1 ? ' many-routes' : '')}
@@ -62,9 +60,6 @@ export function DestinationResults({ pathways }: { pathways: PathwayCard[] }) {
                   <Icon name="down" />
                 </Button>
               </h2>
-              {expanded && hasPrint && (
-                <CountryPrint pathway={first} className="destination-print" lazy />
-              )}
             </div>
             <div id={panelId} hidden={!expanded}>
               {sharedSummary && <p className="destination-summary">{sharedSummary}</p>}
