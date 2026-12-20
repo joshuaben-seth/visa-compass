@@ -304,7 +304,7 @@ export default function Pathways() {
               />
               <span className="muted">{selectedIds.size} selected</span>
             </div>
-            <div className="row">
+            <div className="row pathway-bulk-actions">
               {active === 'Pending' && (
                 <Field label="Bulk action">
                   <Select

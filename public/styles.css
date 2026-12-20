@@ -1601,6 +1601,9 @@ body:has(.sign-in) #account a[href='/sign-in'] {
   grid-template-columns: repeat(auto-fit, minmax(min(100%, 13rem), 1fr));
   max-width: 62rem;
 }
+.pathway-bulk-actions {
+  align-items: end;
+}
 @media (min-width: 48rem) {
   .pathway-editor .fields {
     grid-template-columns: repeat(2, minmax(0, 1fr));
