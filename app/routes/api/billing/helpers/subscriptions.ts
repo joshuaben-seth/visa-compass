@@ -7,9 +7,8 @@ import { atomicBatch } from '@db/batch.ts';
 import { database } from '@db/client.ts';
 import * as schema from '@db/schema.ts';
 import type { BachsEvent } from '@shared/provider-types.ts';
-import { type Member } from '@shared/types.ts';
 import { type Env } from '@workers/env.ts';
-import { and, asc, desc, eq, gt, lte, notExists, sql } from 'drizzle-orm';
+import { and, asc, eq, gt, lte, notExists, sql } from 'drizzle-orm';
 import type { BatchItem } from 'drizzle-orm/batch';
 import { alias } from 'drizzle-orm/sqlite-core';
 export const billingOrdersO = alias(schema.billingOrders, 'o');
@@ -367,34 +366,4 @@ export async function processEvents(env: Env) {
         .run();
     }
   }
-}
-
-export async function latestSubscription(env: Env, user: Member) {
-  if (!user?.email) throw new HttpError(401, 'Sign in with a verified email.');
-  return database(env.DB)
-    .select({
-      id: schema.billingOrders.id,
-      mode: schema.billingOrders.mode,
-      user_id: schema.billingOrders.userId,
-      price_id: schema.billingOrders.priceId,
-      intent: schema.billingOrders.intent,
-      state: schema.billingOrders.state,
-      checkout_id: schema.billingOrders.checkoutId,
-      checkout_url: schema.billingOrders.checkoutUrl,
-      customer_id: schema.billingOrders.customerId,
-      subscription_id: schema.billingOrders.subscriptionId,
-      status: schema.billingOrders.status,
-      paid_until: schema.billingOrders.paidUntil,
-      created: schema.billingOrders.created,
-    })
-    .from(schema.billingOrders)
-    .where(
-      and(
-        eq(schema.billingOrders.mode, billingMode(env)),
-        eq(schema.billingOrders.userId, user.id),
-      ),
-    )
-    .orderBy(desc(schema.billingOrders.paidUntil), desc(schema.billingOrders.created))
-    .limit(1)
-    .get();
 }

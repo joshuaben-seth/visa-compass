@@ -152,11 +152,34 @@ export const documentReviews = sqliteTable(
   ],
 );
 
+export const reviewJobs = sqliteTable(
+  'review_jobs',
+  {
+    id: text('id').primaryKey(),
+    reviewId: text('review_id')
+      .notNull()
+      .references(() => documentReviews.id, { onDelete: 'cascade' }),
+    provider: text('provider').notNull(),
+    requestedBy: text('requested_by').notNull(),
+    state: text('state').notNull(),
+    remoteId: text('remote_id'),
+    pages: text('pages', { mode: 'json' }).$type<
+      import('@shared/provider-types.ts').ReviewPage[]
+    >(),
+    report: text('report', { mode: 'json' }).$type<
+      import('@shared/provider-types.ts').DocumentCheckResult
+    >(),
+    createdAt: integer('created_at').notNull(),
+  },
+  (table) => [index('jobs_by_review').on(table.reviewId, table.createdAt)],
+);
+
 export const reviewSettings = sqliteTable(
   'review_settings',
   {
     id: integer('id').primaryKey(),
     allowance: integer('allowance').notNull(),
+    repeatFee: text('repeat_fee'),
     fee: text('fee'),
     currency: text('currency').notNull(),
   },

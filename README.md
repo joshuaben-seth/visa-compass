@@ -20,7 +20,7 @@ pnpm dev
 
 First-time visitors can answer four optional questions about purpose, destinations, timing and preparation budget. Finishing applies purpose and destination to Explore. Skip quiz opens the directory immediately. Open Profile, then Edit preferences to revisit the answers and explore matching pathways. Staff can see aggregate answers in Backoffice under Quiz insights.
 
-On Explore, open Destination to search and select countries by name and flag. Choose a Purpose to narrow the matches. Clear filters resets the directory. Open two different pathways, then click a third to see signup. Sign in with Google or enter the six-digit code delivered to your email. The free account starts with three pathway views in a rolling 24 hours and one application. Open `/backoffice` and sign in with an authorized email. Under Team, the owner can add an email directly, create an invitation, or remove an administrator. The backend checks the current grant on each staff request. Staff who used the old preview must sign in again, and the owner must grant access to any returning delegates. In Billing, publish a default price using country `*` and currency `USD`, then add or preview individual markets. Local data persists in `.wrangler/state`. Use the same browser origin for the whole walkthrough.
+On Explore, open Destination to search and select countries by name and flag. Choose a Purpose to narrow the matches. Clear filters resets the directory. Browse any number of pathway details without signing in. Sign in with Google or a six-digit email code to prepare one application for free. Open `/backoffice` and sign in with an authorized email. Under Team, the owner can add an email directly, create an invitation, or remove an administrator. The backend checks the current grant on each staff request. Staff who used the old preview must sign in again, and the owner must grant access to any returning delegates. In Billing, publish a default price using country `*` and currency `USD`, then add or preview individual markets. Local data persists in `.wrangler/state`. Use the same browser origin for the whole walkthrough.
 
 ## Provider settings
 
@@ -37,13 +37,13 @@ Existing passkey-only accounts have a recovery link on the sign-in screen. Staff
 
 ## Visa providers
 
-Backoffice now includes **Visa providers** for ImmigrationOK and Sherpa catalogue feeds, Opaige reviews and filings, and route pricing. Applications use Bachs for one-time purchases. The setup guide lists the bindings, per-provider switches and merchant checks required before live activation. [Provider setup and operations](docs/status/modules/visa-providers.md)
+Backoffice now includes **Visa providers** for ImmigrationOK and Sherpa catalogue feeds, manual Opaige checks and filing offers. Set human review prices and complete paid reviews in **Application support**. Applications use Bachs for one-time purchases. The setup guide lists the bindings, per-provider switches and merchant checks required before live activation. [Provider setup and operations](docs/status/modules/visa-providers.md)
 
 ## Bachs sandbox acceptance
 
 1. Register the deployment's public HTTPS `/api/webhooks/bachs` endpoint in Bachs. For local testing, use Bachs' local forwarding tool with its signing secret. Subscribe to `checkout.completed`, `checkout.expired`, `invoice.paid`, `invoice.payment_failed`, and the three `customer.subscription.created`, `updated`, and `deleted` events.
-2. Publish a monthly price in the backoffice. Open a fourth pathway on a free account. Check the displayed price and complete a hosted sandbox checkout.
-3. Confirm the blocked pathway opens after the signed invoice is processed. Repeat with the browser closed after checkout. Replay the same event and verify that the paid-through date stays the same.
+2. Publish a monthly price in the backoffice. Start a second application on a free account. Check the displayed price and complete a hosted sandbox checkout.
+3. Confirm the second application can be created after the signed invoice is processed. Repeat with the browser closed after checkout. Replay the same event and verify that the paid-through date stays the same.
 4. Open Account to manage the subscription. Verify renewal, failed renewal and cancellation. After the paid period expires, keep one application editable. Other saved checklists and documents remain accessible.
 
 The Worker stores verified deliveries before acknowledgment. Pending events retry every five minutes on the deployed Worker. Billing access uses verified paid periods. Storage cleanup runs daily. Staff maintain source review dates manually.

@@ -15,7 +15,7 @@ import {
 } from 'node:crypto';
 import { readFile } from 'node:fs/promises';
 import { test } from 'node:test';
-import { prepareLocal, startLocal } from './runtime.ts';
+import { prepareTestCatalogue, startLocal } from './runtime.ts';
 
 const hash = (value: import('node:crypto').BinaryLike) =>
   createHash('sha256').update(value).digest();
@@ -82,6 +82,7 @@ test(
     let failLookup = false;
     let googleEmail: string;
     let googleNonce: string;
+    let googleHostedDomain: string | undefined;
     const googleKeys = generateKeyPairSync('rsa', { modulusLength: 2048 });
     const customer = { customer_id: 'cust_test' };
     const outboundService = async (
@@ -212,6 +213,7 @@ test(
             picture: 'https://lh3.googleusercontent.com/test-avatar',
             email: googleEmail,
             email_verified: true,
+            hd: googleHostedDomain,
             nonce: googleNonce,
             iss: 'https://accounts.google.com',
             aud: 'test-client',
@@ -280,6 +282,7 @@ test(
         RESEND_FROM_EMAIL: 'test@example.com',
         GOOGLE_CLIENT_ID: 'test-client',
         GOOGLE_CLIENT_SECRET: 'mock',
+        OPAIGE_API_KEY: 'test-key',
         BACHS_API_KEY: 'sk_sandbox_test',
         BACHS_WEBHOOK_SECRET: 'test-secret',
       },
@@ -287,7 +290,7 @@ test(
     });
     t.after(() => runtime.dispose());
     const origin = (await runtime.ready).origin;
-    const database = await prepareLocal(runtime);
+    const database = await prepareTestCatalogue(runtime);
 
     function browser() {
       const cookies = new Map();
@@ -319,7 +322,7 @@ test(
         const response = await runtime.dispatchFetch(origin + path, {
           cf: { country: 'US' },
           method,
-          headers: requestHeaders,
+          headers: Object.fromEntries(requestHeaders),
           body: file ?? (data === undefined ? undefined : JSON.stringify(data)),
         });
         for (const header of response.headers.getSetCookie()) {
@@ -427,7 +430,7 @@ test(
     await open(member, ids[3]);
     await open(member, ids[3]);
     await open(member, ids[4]);
-    assert.equal((await open(member, ids[0], 401)).gate, 'signup');
+    assert.equal((await open(member, ids[0])).pathway.id, ids[0]);
     const memberUser = await login(member, 'member@example.com');
     const staffUser = await login(staff, 'joshuabenseth@gmail.com');
     const quizGuest = browser();
@@ -502,8 +505,8 @@ test(
 
     const invitedMember = await login(invitee, 'invitee@example.com');
     assert.equal(staffUser.role, 'admin');
-    assert.equal((await open(member, ids[0])).remaining, 2);
-    assert.equal((await open(member, ids[1])).remaining, 1);
+    await open(member, ids[0]);
+    await open(member, ids[1]);
     const race = await Promise.all(
       [2, 3].map(async (n) => {
         return runtime.dispatchFetch(origin + '/api/pathways/' + ids[n] + '/open', {
@@ -515,16 +518,15 @@ test(
         });
       }),
     );
-    assert.deepEqual(race.map((r) => r.status).sort(), [200, 402]);
-    assert.equal((await open(member, ids[4], 402)).gate, 'subscription');
-    assert.equal((await open(member, ids[0])).remaining, 0);
-    await database
-      .prepare('UPDATE pathway_views SET opened=0 WHERE viewer=? AND pathway_id=?')
-      .bind('member:' + memberUser.id, ids[1])
-      .run();
+    assert.deepEqual(
+      race.map((response) => response.status),
+      [200, 200],
+    );
+    assert.equal((await open(member, ids[4])).pathway.id, ids[4]);
+    await open(member, ids[0]);
     const history = (await member.call('/api/profile')).history;
     assert.ok(history.some((row: { id: number }) => row.id === ids[1]));
-    assert.ok(!history.some((row: { id: number }) => row.id === ids[4]));
+    assert.ok(history.some((row: { id: number }) => row.id === ids[4]));
     assert.equal(history.filter((row: { id: number }) => row.id === ids[0]).length, 1);
     await open(member, ids[4]);
     await member.call('/api/admin/pathways', { status: 403 });
@@ -565,6 +567,16 @@ test(
         'base64',
       ),
     );
+    const largeImage = png.slice();
+    const imageHeader = new DataView(largeImage.buffer);
+    imageHeader.setUint32(16, 5_000);
+    imageHeader.setUint32(20, 4_000);
+    await member.call('/api/plans/' + id + '/documents/passport', {
+      method: 'POST',
+      file: largeImage,
+      headers: { 'Content-Type': 'image/png', 'X-Filename': 'large.png' },
+      status: 413,
+    });
     const photo = await member.call('/api/plans/' + id + '/documents/passport', {
       method: 'POST',
       file: png,
@@ -581,6 +593,8 @@ test(
       headers: { Cookie: cookie },
     });
     assert.equal(preview.headers.get('Content-Type'), 'image/png');
+    assert.equal(preview.headers.get('Cache-Control'), 'private, no-store');
+    assert.equal(preview.headers.get('Cross-Origin-Resource-Policy'), 'same-origin');
     assert.match(
       requireValue(
         preview.headers.get('Content-Disposition'),
@@ -590,6 +604,12 @@ test(
     );
     assert.deepEqual(new Uint8Array(await preview.arrayBuffer()), png);
     await member.call('/api/documents/' + photo.id, { method: 'DELETE' });
+    assert.equal(
+      await (
+        await runtime.getR2Bucket('DOCUMENTS')
+      ).head(memberUser.id + '/' + photo.id),
+      null,
+    );
     assert.deepEqual((await member.call('/api/plans/' + id)).completed, ['passport']);
 
     await member.call('/api/plans', {
@@ -1004,7 +1024,18 @@ test(
     });
     assert.equal((await invitee.call('/api/session')).user.role, 'admin');
 
+    const salesPath = '/api/admin/billing/review-sales';
+    await member.call(salesPath, { status: 403 });
+    assert.deepEqual(await staff.call(salesPath), { mode: 'sandbox', sales: [] });
     const pricePath = '/api/admin/billing/prices';
+    const reviewSettings = '/api/admin/billing/review-settings';
+    for (const caller of [member, invitee]) {
+      await caller.call(reviewSettings, {
+        method: 'PUT',
+        data: { fee: '19.00', currency: 'USD' },
+        status: 403,
+      });
+    }
     const publish = (countries: string, currency: string, amount: string) =>
       staff.call(pricePath, {
         method: 'POST',
@@ -1023,10 +1054,20 @@ test(
       '8.00',
     );
     await member.call(pricePath, { status: 403 });
-    await member.call('/api/billing/checkout', {
+    const checkoutRequest = { priceId, intent: 'prepare/' + ids[1] };
+    const handoff = await member.call('/api/billing/checkout.data', {
       method: 'POST',
-      data: { priceId, intent: 'prepare/' + ids[1] },
+      data: { ...checkoutRequest, redirectToCheckout: true },
+      status: 202,
     });
+    assert.match(handoff, /"redirect","https:\/\/example\.test\/pay","status",303/);
+    assert.deepEqual(
+      await member.call('/api/billing/checkout', {
+        method: 'POST',
+        data: checkoutRequest,
+      }),
+      { url: 'https://example.test/pay' },
+    );
     assert.equal((await member.call('/api/billing/status')).paid, false);
     const through = Date.now() + 86400000;
     const invoice = {
@@ -1297,11 +1338,30 @@ test(
       enabled: true,
       ttl_days: 2,
     });
+    await staff.call('/api/admin/providers', {
+      method: 'POST',
+      data: { ...filingOffer, service: 'review' },
+      status: 400,
+    });
+    await staff.call(desk + '/settings', {
+      method: 'PUT',
+      data: { fee: '20000', repeatFee: '21000', currency: 'NGN' },
+      status: 400,
+    });
+    await staff.call(desk + '/settings', {
+      method: 'PUT',
+      data: { fee: '20000', repeatFee: '8000', currency: 'NGN' },
+    });
     await saveProvider({
       action: 'provider',
       id: 'opaige',
       enabled: false,
       ttl_days: 2,
+    });
+    assert.deepEqual((await open(quizGuest, 'uk-visitor')).review, {
+      currency: 'NGN',
+      total: '20000.00',
+      recheck: '8000.00',
     });
     const matches = await member.call('/api/profile/matches', {
       method: 'PUT',
@@ -1338,6 +1398,14 @@ test(
     await staff.call(desk + '/settings', {
       method: 'PUT',
       data: { fee: '16', currency: 'USD' },
+    });
+    await member.call(services, {
+      method: 'POST',
+      data: { action: 'pay', id: old.id, accepted: true },
+    });
+    await member.call(services, {
+      method: 'POST',
+      data: { action: 'cancel', id: old.id },
     });
     await member.call(services, {
       method: 'POST',
@@ -1411,7 +1479,20 @@ test(
     for (let i = 0; i < 60 && !(await member.call(support)).reviews.length; i++)
       await new Promise((resolve) => setTimeout(resolve, 25));
     assert.equal((await member.call(support)).reviews[0].state, 'queued');
+    const jobPath = assigned + '/jobs';
+    const jobRequest = { method: 'POST', data: { provider: 'opaige' } };
+    await member.call(jobPath, { ...jobRequest, status: 403 });
+    await staff.call(jobPath, { ...jobRequest, status: 409 });
+    assert.equal((await staff.call(desk)).reviews[0].jobs.length, 0);
+    assert.equal((await member.call(support)).reviews[0].jobs, undefined);
+    assert.ok(
+      (await member.call(support)).reviews[0].files[0].items.some(
+        (item: { id: string }) => item.id === 'passport',
+      ),
+    );
+    await member.call('/api/plans/' + id, { method: 'DELETE', status: 409 });
     await member.call(assigned + '/' + passport.id, { status: 403 });
+    await staff.call(assigned + '/' + uploadedPassport.id, { status: 404 });
     assert.equal(await staff.call(assigned + '/' + passport.id), file);
     await staff.call(assigned + '/' + attachment.id, { status: 404 });
     await staff.call(assigned, {
@@ -1486,18 +1567,12 @@ test(
     });
     await staff.call('/api/plans/' + id, { method: 'DELETE' });
     await member.call('/api/plans/' + id);
-    await member.call('/api/plans/' + id, { method: 'DELETE' });
-    await member.call('/api/plans/' + id, { method: 'DELETE' });
-    await member.call('/api/plans/' + id, { status: 404 });
-    await member.call('/api/documents/' + attachment.id, { status: 404 });
+    await member.call('/api/plans/' + id, { method: 'DELETE', status: 409 });
+    await member.call(planEndpoint);
     assert.equal(await member.call('/api/documents/' + passport.id), file);
-    assert.equal((await member.call('/api/plans/' + second.id)).editable, true);
-    assert.equal(
-      await (
-        await runtime.getR2Bucket('DOCUMENTS')
-      ).get(memberUser.id + '/' + attachment.id),
-      null,
-    );
+    assert.equal((await staff.call(salesPath)).sales[0].gross, 16);
+    await member.call('/api/plans/' + second.id, { method: 'DELETE' });
+    await member.call('/api/plans/' + second.id, { status: 404 });
 
     // Recover an old credential without opening passkey registration for new users.
     const legacy = browser();
@@ -1535,27 +1610,38 @@ test(
     });
     assert.equal((await login(legacy, 'recovered@example.com')).id, 'legacy');
 
-    // Google and email proofs for the same verified address resolve to one user.
     googleEmail = 'member@example.com';
-    const start = await runtime.dispatchFetch(origin + '/api/auth/google', {
-      redirect: 'manual',
-    });
-    const consent = new URL(
-      requireValue(start.headers.get('Location'), 'Missing Location header.'),
-    );
-    googleNonce = requireValue(
-      consent.searchParams.get('nonce'),
-      'Missing Google nonce.',
-    );
-    const callback = await runtime.dispatchFetch(
-      origin +
-        '/api/auth/google/callback?code=mock&state=' +
-        consent.searchParams.get('state'),
-      {
+    const googleSignIn = async () => {
+      const start = await runtime.dispatchFetch(origin + '/api/auth/google', {
         redirect: 'manual',
-        headers: { Cookie: start.headers.getSetCookie()[0].split(';')[0] },
-      },
+      });
+      const consent = new URL(
+        requireValue(start.headers.get('Location'), 'Missing Location header.'),
+      );
+      googleNonce = requireValue(
+        consent.searchParams.get('nonce'),
+        'Missing Google nonce.',
+      );
+      return runtime.dispatchFetch(
+        origin +
+          '/api/auth/google/callback?code=mock&state=' +
+          consent.searchParams.get('state'),
+        {
+          redirect: 'manual',
+          headers: { Cookie: start.headers.getSetCookie()[0].split(';')[0] },
+        },
+      );
+    };
+    const emailRequired = await googleSignIn();
+    assert.equal(emailRequired.headers.get('Location'), '/sign-in?auth=email-required');
+    assert.ok(
+      emailRequired.headers
+        .getSetCookie()
+        .every((cookie) => !cookie.startsWith('vc_session=')),
     );
+    // A Workspace address can resolve to the same account as its email code.
+    googleHostedDomain = 'example.com';
+    const callback = await googleSignIn();
     assert.equal(callback.headers.get('Location'), '/resume');
     const googleSession = await runtime.dispatchFetch(origin + '/api/session', {
       headers: {
@@ -1570,6 +1656,19 @@ test(
     };
     assert.equal(signedIn.user.id, memberUser.id);
     assert.equal(signedIn.user.name, 'Alex Morgan');
+    const oldGoogleSession = 'old-google-session'.padEnd(43, 'a');
+    await database
+      .prepare('INSERT INTO sessions(digest,user_id,expires_at) VALUES(?,?,?)')
+      .bind(
+        createHash('sha256').update(oldGoogleSession).digest('base64url'),
+        memberUser.id,
+        Date.now() + 3600000,
+      )
+      .run();
+    const oldSessionProfile = await runtime.dispatchFetch(origin + '/api/profile', {
+      headers: { Cookie: 'vc_session=' + oldGoogleSession },
+    });
+    assert.equal(oldSessionProfile.status, 401);
     assert.equal((await member.call('/api/profile')).photo, '/api/profile/photo');
     assert.equal(
       await member.call('/api/profile/photo'),
@@ -1582,11 +1681,15 @@ test(
       status: 415,
     });
     assert.equal((await member.call('/api/profile')).name, 'Alex Morgan');
+    const avatarJpeg = Buffer.from(
+      '/9j/4AAQSkZJRgABAQAAAQABAAD/2wBDAAgGBgcGBQgHBwcJCQgKDBQNDAsLDBkSEw8UHRofHh0aHBwgJC4nICIsIxwcKDcpLDAxNDQ0Hyc5PTgyPC4zNDL/wAALCAABAAEBAREA/8QAFAABAAAAAAAAAAAAAAAAAAAAB//EABQQAQAAAAAAAAAAAAAAAAAAAAD/2gAIAQEAAD8Af3//2Q==',
+      'base64',
+    );
     await member.call('/api/profile', {
       method: 'PATCH',
       data: {
         name: 'Chosen name',
-        photo: Buffer.from([255, 216, 255, 217]).toString('base64'),
+        photo: avatarJpeg.toString('base64'),
       },
     });
     const avatar = await database
@@ -1601,10 +1704,7 @@ test(
     );
     assert.equal((await member.call('/api/profile')).name, 'Chosen name');
     assert.equal((await member.call('/api/profile')).photo, '/api/profile/photo');
-    assert.equal(
-      await member.call('/api/profile/photo'),
-      Buffer.from([255, 216, 255, 217]).toString(),
-    );
+    assert.equal(await member.call('/api/profile/photo'), avatarJpeg.toString());
     const directoryPath = '/api/admin/users';
     const profilePath = directoryPath + '/' + memberUser.id;
     await quizGuest.call(directoryPath, { status: 401 });
@@ -1633,10 +1733,7 @@ test(
     assert.equal(officerView.name, 'Chosen name');
     assert.deepEqual(officerView.passports, ['NG']);
     assert.equal(officerView.google_sub, undefined);
-    assert.equal(
-      await invitee.call(profilePath + '/photo'),
-      Buffer.from([255, 216, 255, 217]).toString(),
-    );
+    assert.equal(await invitee.call(profilePath + '/photo'), avatarJpeg.toString());
     for (const section of [
       'applications',
       'documents',
@@ -1746,7 +1843,7 @@ test('production sign-in uses the configured custom domain', async () => {
     },
   });
   try {
-    await prepareLocal(runtime);
+    await prepareTestCatalogue(runtime);
     const start = await runtime.dispatchFetch(origin + '/api/auth/google', {
       redirect: 'manual',
     });

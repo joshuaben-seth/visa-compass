@@ -1,9 +1,12 @@
+import { formatCurrency } from '@/lib/format.ts';
 import { PendingForm as Form } from '@/components/ui.tsx';
 import { LoadingRegion } from '@/components/loading-region.tsx';
 import { CountryPicker, countryName } from '@/components/countries.ts';
 import { FormDialog } from '@/components/form-dialog.tsx';
 import { Icon } from '@/components/icon.tsx';
 import { SidePanel } from '@/components/side-panel.tsx';
+import { maxSize } from '@/routes/api/documents/helpers/storage.ts';
+import { uploadForm } from '@/routes/api/documents/helpers/upload-form.ts';
 import {
   Button,
   Checkbox,
@@ -66,7 +69,9 @@ export async function loader(args: LoaderFunctionArgs) {
 
 export async function action(args: ActionFunctionArgs) {
   requireActionOrigin(args.request);
-  const fields = await args.request.formData();
+  const parsed = await uploadForm(args, maxSize);
+  if (!parsed.form) return data({ error: parsed.error }, { status: parsed.status });
+  const fields = parsed.form;
   if (fields.get('intent') === 'delete') {
     const response = await apiRequest(
       args,
@@ -81,8 +86,11 @@ export async function action(args: ActionFunctionArgs) {
   const file = fields.get('document');
   if (!(file instanceof File) || !file.size)
     return data({ error: 'Choose a file.' }, { status: 400 });
+  if (file.size > maxSize)
+    return data({ error: 'Choose a file under 1 MB.' }, { status: 413 });
   const headers = new Headers(args.request.headers);
-  headers.set('Origin', new URL(args.request.url).origin);
+  headers.delete('Content-Length');
+  headers.set('Origin', args.url.origin);
   headers.set('Content-Type', file.type || 'application/octet-stream');
   headers.set('X-Filename', encodeURIComponent(file.name));
   if (fields.get('tag')) headers.set('X-Document-Tag', String(fields.get('tag')));
@@ -92,7 +100,7 @@ export async function action(args: ActionFunctionArgs) {
     request: new Request(
       new URL(
         '/api/plans/' + args.params.planId + '/documents/' + fields.get('itemId'),
-        args.request.url,
+        args.url,
       ),
       { method: 'POST', headers, body: await file.arrayBuffer() },
     ),
@@ -143,6 +151,8 @@ export default function Application() {
   if (!result) return <SignInRequired />;
   const { plan, services, support } = result;
   const { pathway, completed, documents, notes, editable } = plan;
+  const source =
+    pathway.source || pathway.requirements.find((item) => item.source)?.source;
   return (
     <>
       <Link className="back" to="/plans">
@@ -224,16 +234,25 @@ export default function Application() {
 
                     <div className="task-content">
                       <p className="muted">{item.detail}</p>
-                      {item.source && (
-                        <a
-                          className="source"
-                          href={item.source}
-                          target="_blank"
-                          rel="noreferrer"
-                        >
-                          Official guidance
-                        </a>
-                      )}
+                      {support?.reviews
+                        .filter((review) => review.state === 'complete')
+                        .map((review) =>
+                          review.files
+                            .filter(
+                              (file) =>
+                                file.items?.some((step) => step.id === item.id) &&
+                                review.feedback[file.id],
+                            )
+                            .map((file) => (
+                              <div className="step-note" key={review.id + file.id}>
+                                <strong>Reviewer feedback · {file.name}</strong>
+                                <p className="muted">{review.created_at} UTC</p>
+                                <p className="note-text" translate="no">
+                                  {review.feedback[file.id]}
+                                </p>
+                              </div>
+                            )),
+                        )}
                       {item.passport_countries?.length ? (
                         <p className="muted">
                           For passports from{' '}
@@ -337,22 +356,24 @@ export default function Application() {
                 {completed.length} of {pathway.requirements.length} steps complete
               </p>
             </LoadingRegion>
-            {pathway.source && (
-              <a
-                className="source"
-                href={pathway.source}
-                target="_blank"
-                rel="noreferrer"
-              >
+            {source && (
+              <a className="source" href={source} target="_blank" rel="noreferrer">
                 Read official guidance
               </a>
             )}
-            <Form method="post">
-              <input type="hidden" name="intent" value="delete" />
-              <Button type="submit" className="button button-danger">
-                Delete application
-              </Button>
-            </Form>
+            {!support?.reviews.length &&
+              !services?.orders.some(
+                (order) =>
+                  ['staff', 'review'].includes(order.service) &&
+                  ['checkout', 'paid', 'staff_queue', 'complete'].includes(order.state),
+              ) && (
+                <Form method="post">
+                  <input type="hidden" name="intent" value="delete" />
+                  <Button type="submit" className="button button-danger">
+                    Delete application
+                  </Button>
+                </Form>
+              )}
           </Panel>
           <ServicePanel
             planId={plan.id}
@@ -371,7 +392,9 @@ export default function Application() {
                       ? 'Review complete'
                       : 'Awaiting document review') +
                     ' · ' +
-                    (review.free ? 'Free review' : review.currency + ' ' + review.fee)
+                    (review.free
+                      ? 'Free review'
+                      : formatCurrency(review.fee, review.currency))
                   }
                 >
                   <ul className="files">

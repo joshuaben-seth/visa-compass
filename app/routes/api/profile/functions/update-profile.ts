@@ -1,3 +1,4 @@
+import { checkImageSize } from '@/routes/api/documents/helpers/image-size.ts';
 import { identityPayload } from '@/routes/api/profile/helpers/payloads.ts';
 import { storePhoto } from '@/routes/api/profile/helpers/profile-photos.ts';
 import { HttpError, json, text } from '@/routes/api/shared/http.ts';
@@ -27,6 +28,7 @@ export const updateProfile = endpoint(
         bytes.at(-1) !== 217
       )
         throw new HttpError(415, 'Choose a JPEG photo.');
+      checkImageSize(bytes, 'image/jpeg');
       await storePhoto(env, user.id, 'upload', bytes, 'image/jpeg', name);
     } else
       await database(env.DB)

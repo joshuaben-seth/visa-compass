@@ -75,6 +75,47 @@ export function Input(props: InputHTMLAttributes<HTMLInputElement>) {
   return <input id={field?.id} aria-describedby={field?.hint} {...props} />;
 }
 
+export function SearchInput({
+  value,
+  onChange,
+  ...props
+}: Omit<
+  InputHTMLAttributes<HTMLInputElement>,
+  'type' | 'value' | 'defaultValue' | 'onChange'
+> & {
+  value: string;
+  onChange: (value: string) => void;
+}) {
+  const field = useContext(FieldContext);
+  const input = useRef<HTMLInputElement>(null);
+  return (
+    <span className="search-input">
+      <input
+        id={field?.id}
+        aria-describedby={field?.hint}
+        {...props}
+        ref={input}
+        type="search"
+        value={value}
+        onChange={(event) => onChange(event.target.value)}
+      />
+      {value && (
+        <Button
+          className="icon-button search-clear"
+          aria-label="Clear search"
+          disabled={props.disabled || props.readOnly}
+          onClick={() => {
+            onChange('');
+            input.current?.focus({ preventScroll: true });
+          }}
+        >
+          <Icon name="close" />
+        </Button>
+      )}
+    </span>
+  );
+}
+
 export function TextArea(props: React.TextareaHTMLAttributes<HTMLTextAreaElement>) {
   const field = useContext(FieldContext);
   return <textarea id={field?.id} aria-describedby={field?.hint} {...props} />;
@@ -297,12 +338,11 @@ export function Select({
         aria-label={field ? undefined : name}
       >
         {searchable && (
-          <Input
-            type="search"
+          <SearchInput
             aria-label={'Search ' + name}
             placeholder="Search"
             value={search}
-            onChange={(event) => setSearch(event.target.value)}
+            onChange={setSearch}
             onKeyDown={(event) => {
               if (event.key === 'Enter' && !event.nativeEvent.isComposing)
                 event.preventDefault();

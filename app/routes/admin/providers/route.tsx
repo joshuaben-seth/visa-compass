@@ -33,18 +33,29 @@ export default function Providers() {
   const result = useLoaderData<typeof loader>();
   const navigate = useNavigate();
   if (!result) return null;
-  const newOffer: Partial<(typeof result.offers)[number]> = {};
   return (
     <div className="stack">
-      <h2>Visa providers</h2>
+      <div className="row between">
+        <h2>Visa providers</h2>
+        <Link className="button button-outline" to={catalogueHistoryPath}>
+          Catalogue runs
+        </Link>
+      </div>
       {!result.checkoutReady && (
         <Panel>
-          <p>Paid services are awaiting checkout configuration.</p>
+          <p>Government filing is awaiting checkout configuration.</p>
         </Panel>
       )}
       {result.providers.map((provider) => (
         <Panel key={provider.id} className="flow">
           <h2>{names[provider.id]}</h2>
+          <div className="row">
+            {providerDefinitions[provider.id]?.capabilities.map((label) => (
+              <span key={label} className="badge">
+                {label}
+              </span>
+            ))}
+          </div>
           <p>{providerDefinitions[provider.id]?.description}</p>
           <LoadingRegion
             label={'Updating ' + names[provider.id]}
@@ -224,162 +235,6 @@ export default function Providers() {
           )}
         </Panel>
       ))}
-      <Panel className="flow">
-        <h3>Opaige pricing</h3>
-        <p>Set a default markup for each service. An offer can have its own price.</p>
-        {result.defaults.map((rule) => (
-          <SidePanel
-            key={rule.service}
-            title={rule.service === 'review' ? 'File review' : 'Government filing'}
-          >
-            <JsonForm
-              action="/api/admin/providers"
-              transform={(form) => ({
-                action: 'default',
-                service: rule.service,
-                ...Object.fromEntries(form),
-              })}
-            >
-              <Field label="Markup method">
-                <Select
-                  name="mode"
-                  defaultValue={rule.mode}
-                  options={[
-                    ['percent', 'Percentage'],
-                    ['flat', 'Flat amount'],
-                  ]}
-                />
-              </Field>
-              <Field label="Markup">
-                <Input
-                  name="markup"
-                  defaultValue={rule.markup}
-                  required
-                  inputMode="decimal"
-                />
-              </Field>
-              <Field label="Currency">
-                <Select
-                  name="currency"
-                  defaultValue={rule.currency}
-                  searchable
-                  options={Intl.supportedValuesOf('currency').map((c) => [c, c])}
-                />
-              </Field>
-              <Button type="submit">Save default</Button>
-            </JsonForm>
-          </SidePanel>
-        ))}
-      </Panel>
-      <Panel className="flow">
-        <h3>Route offers</h3>
-        {[
-          ...result.offers,
-          { ...newOffer, service: 'review' },
-          { ...newOffer, service: 'filing' },
-        ].map((offer) => (
-          <SidePanel
-            key={offer.id || offer.service}
-            title={
-              (offer.id
-                ? 'Edit ' +
-                  (result.paths.find((path) => path.id === offer.pathway_id)?.title ||
-                    offer.pathway_id)
-                : 'Add') +
-              ' · ' +
-              (offer.service === 'filing' ? 'Government filing' : 'File review')
-            }
-          >
-            <JsonForm
-              action="/api/admin/providers"
-              transform={(form) => ({
-                action: 'offer',
-                ...Object.fromEntries(form),
-                enabled: form.get('enabled') === 'on',
-              })}
-            >
-              <Field label="Pathway">
-                <Select
-                  name="pathway_id"
-                  defaultValue={offer.pathway_id || ''}
-                  searchable
-                  options={result.paths.map((p) => [p.id, p.country + ' · ' + p.title])}
-                />
-              </Field>
-              <Field label="Service">
-                <Select
-                  name="service"
-                  defaultValue={offer.service || 'review'}
-                  options={[
-                    ['review', 'File review'],
-                    ['filing', 'Government filing'],
-                  ]}
-                />
-              </Field>
-              <Field label="Government route">
-                <Select
-                  name="route"
-                  defaultValue={offer.route || ''}
-                  options={[
-                    '',
-                    'au-600',
-                    'fr-schengen',
-                    'de-schengen',
-                    'nl-schengen',
-                    'uk-visitor',
-                    'ca-visitor',
-                  ].map((v) => [v, v || 'No filing route'])}
-                />
-              </Field>
-              <Field label="Currency">
-                <Select
-                  name="currency"
-                  defaultValue={offer.currency || 'USD'}
-                  searchable
-                  options={Intl.supportedValuesOf('currency').map((c) => [c, c])}
-                />
-              </Field>
-              <Field label="Supplier service fee">
-                <Input
-                  name="supplier"
-                  defaultValue={offer.supplier || ''}
-                  required
-                  inputMode="decimal"
-                />
-              </Field>
-              <Field label="Government fee">
-                <Input
-                  name="government"
-                  defaultValue={offer.government || '0'}
-                  required
-                  inputMode="decimal"
-                />
-              </Field>
-              <Field label="Cost verification reference">
-                <Input
-                  name="cost_reference"
-                  defaultValue={offer.cost_reference || ''}
-                  maxLength={250}
-                />
-              </Field>
-              <Field label="Costs valid through">
-                <Input
-                  name="expires"
-                  type="date"
-                  defaultValue={offer.expires?.slice(0, 10) || ''}
-                  required
-                />
-              </Field>
-              <Checkbox
-                name="enabled"
-                defaultChecked={Boolean(offer.enabled)}
-                label="Enable sales"
-              />
-              <Button type="submit">Save offer</Button>
-            </JsonForm>
-          </SidePanel>
-        ))}
-      </Panel>
       {result.sources.length > 0 && (
         <SidePanel title="Review imported records">
           <JsonForm

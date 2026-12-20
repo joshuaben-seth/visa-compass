@@ -53,6 +53,10 @@ export const listAdminPathways = endpoint(
               asc(schema.visaSources.provider),
             )
             .limit(1)}`,
+          countryEnabled: db.$count(
+            schema.enabledCountries,
+            eq(schema.enabledCountries.code, schema.pathways.countryCode),
+          ),
           visible: db.$count(
             schema.visiblePathways,
             eq(schema.visiblePathways.id, schema.pathways.id),
@@ -77,6 +81,7 @@ export const listAdminPathways = endpoint(
             edited,
             imported,
             source,
+            countryEnabled,
             visible,
             sourceIssue,
             ...p
@@ -97,6 +102,9 @@ export const listAdminPathways = endpoint(
               reason =
                 sourceIssue ??
                 'The pathway is marked for publication, but the latest provider run has no source. Review the provider run and pathway mapping.';
+            if (p.published && !countryEnabled)
+              reason =
+                'This destination is hidden. Enable it in Countries to show eligible pathways.';
             return {
               ...p,
               facts: JSON.parse(p.facts || '{}'),

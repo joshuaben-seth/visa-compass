@@ -90,25 +90,7 @@ export async function availableQuote(
       markup: '0',
     };
   }
-  if (id === 'staff') {
-    const s = await database(env.DB)
-      .select({
-        fee: schema.reviewSettings.fee,
-        currency: schema.reviewSettings.currency,
-      })
-      .from(schema.reviewSettings)
-      .get();
-    if (!s?.fee) throw new HttpError(409, 'Staff reviews are currently unavailable.');
-    return {
-      service: 'staff',
-      currency: s.currency,
-      supplier: null,
-      markup: null,
-      government: decimal(0, s.currency),
-      total: s.fee,
-      route: '',
-    };
-  }
+  if (id === 'staff') return staffQuote(env, planId);
   const o = await database(env.DB)
     .select({
       id: visaOffersO.id,
@@ -135,6 +117,7 @@ export async function availableQuote(
     .where(
       and(
         eq(visaOffersO.id, String(id)),
+        eq(visaOffersO.service, 'filing'),
         eq(plansP.id, planId),
         eq(visaOffersO.enabled, 1),
         exists(
@@ -171,9 +154,55 @@ export async function availableQuote(
   return offerPrice(o);
 }
 
-export const checkoutReady = (env: Env) =>
+async function staffQuote(env: Env, planId?: string): Promise<ServiceQuote> {
+  const db = database(env.DB);
+  const settings = await db.select().from(schema.reviewSettings).get();
+  if (!settings?.fee)
+    throw new HttpError(409, 'Staff reviews are currently unavailable.');
+  const completed =
+    planId &&
+    settings.repeatFee &&
+    (await db
+      .select({ id: schema.serviceOrders.id })
+      .from(schema.serviceOrders)
+      .where(
+        and(
+          eq(schema.serviceOrders.planId, planId),
+          eq(schema.serviceOrders.mode, billingMode(env)),
+          eq(schema.serviceOrders.service, 'staff'),
+          eq(schema.serviceOrders.state, 'complete'),
+        ),
+      )
+      .get());
+  return {
+    service: 'staff',
+    currency: settings.currency,
+    supplier: null,
+    markup: null,
+    government: decimal(0, settings.currency),
+    total: completed && settings.repeatFee ? settings.repeatFee : settings.fee,
+    ...(completed ? { repeat: true } : { recheck: settings.repeatFee ?? undefined }),
+    route: '',
+  };
+}
+
+export async function reviewPreview(env: Env) {
+  if (!checkoutReady(env, 'staff')) return null;
+  try {
+    const { currency, total, recheck } = await staffQuote(env);
+    return { currency, total, recheck };
+  } catch (error) {
+    if (error instanceof HttpError && error.status === 409) return null;
+    throw error;
+  }
+}
+
+// Human reviews have no external supplier fee. Issued checkouts retain their quoted price.
+export const checkoutReady = (env: Env, service = 'filing') =>
   Boolean(
     env.BACHS_API_KEY &&
     env.BACHS_WEBHOOK_SECRET &&
-    (billingMode(env) !== 'live' || env.BACHS_SERVICE_CHECKOUT_VERIFIED === 'true'),
+    (service === 'staff' ||
+      billingMode(env) !== 'live' ||
+      env.BACHS_SERVICE_CHECKOUT_VERIFIED === 'true'),
   );

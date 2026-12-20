@@ -1,3 +1,4 @@
+import { billingCustomer } from '../helpers/customers.ts';
 import { billingMode } from '@/routes/api/billing/helpers/access.ts';
 import { hostedUrl, provider } from '@/routes/api/billing/helpers/client.ts';
 import { quote, supported } from '@/routes/api/billing/helpers/subscriptions.ts';
@@ -9,8 +10,14 @@ import * as schema from '@db/schema.ts';
 import { type Member } from '@shared/types.ts';
 import { type Env } from '@workers/env.ts';
 import { and, eq, sql } from 'drizzle-orm';
+import { redirectDocument } from 'react-router';
 import { z } from 'zod';
-const requestSchema = z.object({ priceId: z.string(), intent: z.string().optional() });
+
+const requestSchema = z.object({
+  priceId: z.string(),
+  intent: z.string().optional(),
+  redirectToCheckout: z.boolean().optional(),
+});
 
 async function checkout(
   request: Request,
@@ -21,6 +28,8 @@ async function checkout(
 ) {
   if (!user?.email) throw new HttpError(401, 'Sign in with a verified email.');
   const data = await payload(request, requestSchema);
+  const checkoutResponse = (href: string) =>
+    data.redirectToCheckout ? redirectDocument(href, 303) : json({ url: href });
   const price = await quote(env, country);
   if (!price || price.id !== data.priceId)
     throw new HttpError(409, 'The price has changed. Refresh the offer.');
@@ -97,7 +106,7 @@ async function checkout(
     .set({ intent: intent })
     .where(eq(schema.billingOrders.id, order.id))
     .run();
-  if (order.checkout_url) return json({ url: order.checkout_url });
+  if (order.checkout_url) return checkoutResponse(order.checkout_url);
   let product = await database(env.DB)
     .select({ product_id: schema.billingProducts.productId })
     .from(schema.billingProducts)
@@ -138,10 +147,13 @@ async function checkout(
   if (!product) throw new HttpError(502, 'The billing product could not be retrieved.');
   const productId = product.product_id;
   const origin = env.APP_ORIGIN || url.origin;
+  const customer = await billingCustomer(env, user);
   const record = await provider(env, '/checkout-sessions', {
     key: 'vc-checkout-' + order.id,
     data: {
-      customer: { email: user.email, name: user.name },
+      customer: customer
+        ? { customer_id: customer }
+        : { email: user.email, name: user.name },
       billing_currency: price.currency,
       product_cart: [{ product_id: productId, quantity: 1 }],
       metadata: { vc_order_id: order.id },
@@ -157,7 +169,7 @@ async function checkout(
     .set({ checkoutId: record.checkout_id, checkoutUrl: href })
     .where(eq(schema.billingOrders.id, order.id))
     .run();
-  return json({ url: href });
+  return checkoutResponse(href);
 }
 
 export const createSubscriptionCheckout = endpoint(

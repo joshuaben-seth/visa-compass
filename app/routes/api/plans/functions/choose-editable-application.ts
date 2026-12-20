@@ -1,3 +1,4 @@
+import { preparationLimit } from '@/routes/api/billing/helpers/allowances.ts';
 import { subscribed } from '@/routes/api/billing/helpers/access.ts';
 import { HttpError, json } from '@/routes/api/shared/http.ts';
 import { endpoint, identifier } from '@/routes/api/shared/index.ts';
@@ -18,6 +19,7 @@ export const chooseEditableApplication = endpoint(
         and(
           eq(schema.users.id, user.id),
           isNull(schema.users.freeApplication),
+          gt(preparationLimit(database(env.DB)), 0),
           gt(
             sql<number>`${database(env.DB).select({ count: count() }).from(schema.plans).where(eq(schema.plans.userId, schema.users.id))}`,
             1,

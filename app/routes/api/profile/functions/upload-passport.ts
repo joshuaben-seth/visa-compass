@@ -1,4 +1,8 @@
-import { readUpload } from '@/routes/api/documents/helpers/storage.ts';
+import {
+  maxPassportSize,
+  privateDocumentMetadata,
+  readUpload,
+} from '@/routes/api/documents/helpers/storage.ts';
 import { HttpError, json } from '@/routes/api/shared/http.ts';
 import { endpoint } from '@/routes/api/shared/index.ts';
 import { database } from '@db/client.ts';
@@ -18,7 +22,7 @@ export const uploadPassport = endpoint(
       request,
       env,
       user,
-      10_000_000,
+      maxPassportSize,
       'Choose a passport file up to 10 MB.',
     );
     const id = crypto.randomUUID();
@@ -56,7 +60,9 @@ export const uploadPassport = endpoint(
       .run();
     if (!pending.meta.changes) throw new HttpError(409, 'Your document vault is full.');
     try {
-      await env.DOCUMENTS.put(key, bytes, { httpMetadata: { contentType: mime } });
+      await env.DOCUMENTS.put(key, bytes, {
+        httpMetadata: privateDocumentMetadata(mime),
+      });
       const [linked] = await database(env.DB).batch([
         database(env.DB)
           .insert(schema.memberPassports)

@@ -9,6 +9,21 @@ export const deleteApplication = endpoint(
   async ({ env, ctx, params, user }) => {
     const id = identifier(params.planId);
 
+    const reviewed = await database(env.DB)
+      .select({ id: schema.documentReviews.id })
+      .from(schema.documentReviews)
+      .where(
+        and(
+          eq(schema.documentReviews.planId, id),
+          eq(schema.documentReviews.userId, user.id),
+        ),
+      )
+      .get();
+    if (reviewed)
+      throw new HttpError(
+        409,
+        'Applications submitted for document review must be kept.',
+      );
     if (
       await database(env.DB)
         .select({ id: schema.serviceOrders.id })
@@ -17,7 +32,7 @@ export const deleteApplication = endpoint(
           and(
             eq(schema.serviceOrders.userId, user.id),
             eq(schema.serviceOrders.planId, id),
-            sql`${schema.serviceOrders.state} IN ('paid','staff_queue','applicant','awaiting_funds','fee_due','attention','extra_fee','reconciling')`,
+            sql`((${schema.serviceOrders.paymentRoute}='card' AND ${schema.serviceOrders.state}='checkout') OR (${schema.serviceOrders.service} IN ('review','staff') AND ${schema.serviceOrders.state} IN ('checkout','complete')) OR ${schema.serviceOrders.state} IN ('paid','staff_queue','applicant','awaiting_funds','fee_due','attention','extra_fee','reconciling'))`,
           ),
         )
         .get()

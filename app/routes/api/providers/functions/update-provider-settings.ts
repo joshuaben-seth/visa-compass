@@ -1,7 +1,7 @@
+import { saveFilingPrice } from '../helpers/filing-pricing.ts';
 import { validateModel } from '@/routes/api/research/helpers/official-sources.ts';
 import { providerDefinitions } from '@shared/visa-providers.ts';
 import { billingMode } from '@/routes/api/billing/helpers/access.ts';
-import { minor } from '@/routes/api/billing/helpers/money.ts';
 import {
   advanceImports,
   providerNames,
@@ -11,7 +11,6 @@ import { catalogueProviderIds } from '@/routes/api/providers/helpers/visa-data-p
 import { Opaige } from '@/routes/api/providers/helpers/opaige.ts';
 import { providerSettingsPayload } from '@/routes/api/providers/helpers/payloads.ts';
 import {
-  rule,
   visaProvidersP,
   visaSourcesS,
 } from '@/routes/api/providers/helpers/pricing.ts';
@@ -196,14 +195,11 @@ export const updateProviderSettings = endpoint(
         );
       ctx.waitUntil(advanceImports(env));
       return json({ saved: true, runId: queued?.id ?? existing?.runId });
-    } else if (v.action === 'default' && ['review', 'filing'].includes(v.service)) {
-      rule(v.mode, v.markup, v.currency);
-      minor('0', v.currency);
-      await database(db)
-        .update(schema.serviceDefaults)
-        .set({ mode: v.mode, markup: String(v.markup), currency: v.currency })
-        .where(eq(schema.serviceDefaults.service, v.service))
-        .run();
+    } else if (
+      (v.action === 'default' || v.action === 'offer') &&
+      v.service === 'filing'
+    ) {
+      await saveFilingPrice(db, v);
     } else if (v.action === 'alias') {
       if (
         !(await database(db)
@@ -244,79 +240,6 @@ export const updateProviderSettings = endpoint(
         .run();
       await queueCatalogueImports(env, v.provider, 'mapping');
       ctx.waitUntil(advanceImports(env));
-    } else if (v.action === 'offer' && ['review', 'filing'].includes(v.service)) {
-      const pathway = await database(db)
-        .select({
-          country_code: schema.visiblePathways.countryCode,
-          category: schema.visiblePathways.category,
-        })
-        .from(schema.visiblePathways)
-        .where(eq(schema.visiblePathways.id, v.pathway_id))
-        .get();
-      if (!pathway) throw new HttpError(400, 'Choose a listed pathway.');
-      const filingCountries: Record<string, string> = {
-        'au-600': 'AU',
-        'fr-schengen': 'FR',
-        'de-schengen': 'DE',
-        'nl-schengen': 'NL',
-        'uk-visitor': 'GB',
-        'ca-visitor': 'CA',
-      };
-      if (
-        v.service === 'filing' &&
-        (pathway.category !== 'Visit' ||
-          filingCountries[v.route] !== pathway.country_code)
-      )
-        throw new HttpError(
-          400,
-          'Choose the supported visitor filing for this pathway’s destination.',
-        );
-      const expiry = Date.parse(v.expires);
-      if (!Number.isFinite(expiry))
-        throw new HttpError(400, 'Enter the date through which these costs are valid.');
-      const gov = v.service === 'review' ? '0' : v.government;
-      minor(v.supplier, v.currency);
-      minor(gov, v.currency);
-      const costRef = String(v.cost_reference || '').trim();
-      if (costRef.length > 250 || (v.enabled && !costRef))
-        throw new HttpError(
-          400,
-          'Record where you verified the supplier cost before activating this offer.',
-        );
-      if (v.markup_mode) rule(v.markup_mode, v.markup, v.currency);
-      await database(db)
-        .insert(schema.visaOffers)
-        .values({
-          id: crypto.randomUUID(),
-          pathwayId: v.pathway_id,
-          service: v.service,
-          route: v.service === 'review' ? '' : v.route,
-          enabled: Number(v.enabled === true),
-          currency: v.currency,
-          supplier: String(v.supplier),
-          government: String(gov),
-          expires: new Date(expiry).toISOString(),
-          markupMode: v.markup_mode || null,
-          markup: v.markup_mode ? String(v.markup) : null,
-          costReference: costRef,
-          verifiedAt: new Date().toISOString(),
-        })
-        .onConflictDoUpdate({
-          target: [schema.visaOffers.pathwayId, schema.visaOffers.service],
-          set: {
-            route: sql`excluded.route`,
-            enabled: sql`excluded.enabled`,
-            currency: sql`excluded.currency`,
-            supplier: sql`excluded.supplier`,
-            government: sql`excluded.government`,
-            expires: sql`excluded.expires`,
-            markupMode: sql`excluded.markup_mode`,
-            markup: sql`excluded.markup`,
-            costReference: sql`excluded.cost_reference`,
-            verifiedAt: sql`excluded.verified_at`,
-          },
-        })
-        .run();
     } else throw new HttpError(400, 'Unknown provider setting.');
     return json({ saved: true });
   },

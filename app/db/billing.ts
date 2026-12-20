@@ -95,3 +95,24 @@ export const billingProducts = sqliteTable(
   },
   (table) => [primaryKey({ columns: [table.mode, table.priceId] })],
 );
+
+export const accessSettings = sqliteTable('access_settings', {
+  id: integer('id').primaryKey(),
+  pathwayLimit: integer('pathway_limit'),
+  preparationLimit: integer('preparation_limit').notNull().default(1),
+});
+
+export const billingCustomers = sqliteTable(
+  'billing_customers',
+  {
+    mode: text('mode').notNull(),
+    userId: text('user_id')
+      .notNull()
+      .references(() => users.id, { onDelete: 'cascade' }),
+    customerId: text('customer_id').notNull(),
+  },
+  (table) => [
+    primaryKey({ columns: [table.mode, table.userId] }),
+    uniqueIndex('billing_customer_identity').on(table.mode, table.customerId),
+  ],
+);

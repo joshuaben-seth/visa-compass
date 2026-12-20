@@ -9,7 +9,7 @@ import { reviewResult } from '@/routes/api/providers/helpers/opaige.ts';
 import type { Env } from '@workers/env.ts';
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { migrationFiles, prepareLocal, startLocal } from './runtime.ts';
+import { migrationFiles, prepareTestCatalogue, startLocal } from './runtime.ts';
 import { migrationStatements } from './migrations.ts';
 
 const programme = {
@@ -117,7 +117,7 @@ test('nomad imports publish available information and purpose changes immediatel
   const runtime = startLocal();
   const originalFetch = globalThis.fetch;
   try {
-    const db = await prepareLocal(runtime);
+    const db = await prepareTestCatalogue(runtime);
     const env = {
       DB: db,
       DOCUMENTS: await runtime.getR2Bucket('DOCUMENTS'),
@@ -186,12 +186,9 @@ test('automatic publication requires official evidence and preserves staff decis
   const runtime = startLocal();
   const originalFetch = globalThis.fetch;
   try {
-    const db = await prepareLocal(runtime);
-    const env = {
-      DB: db,
-      DOCUMENTS: await runtime.getR2Bucket('DOCUMENTS'),
-      OPENROUTER_API_KEY: 'fixture',
-    } as Env;
+    const db = await prepareTestCatalogue(runtime);
+    const env = await runtime.getBindings<Env>();
+    env.OPENROUTER_API_KEY = 'fixture';
     const source = 'https://www.thaievisa.go.th/fixture';
     const route = { ...programme, officialSourceUrl: source };
     const opening = 'The Destination Thailand Visa is open for applications.';

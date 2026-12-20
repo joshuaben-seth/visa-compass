@@ -4,7 +4,7 @@ import { quizSteps } from '@/routes/quiz/options.tsx';
 import { welcomeResponses } from '@db/analytics.ts';
 import { database } from '@db/client.ts';
 import * as schema from '@db/schema.ts';
-import { and, eq, inArray, sql } from 'drizzle-orm';
+
 import { z } from 'zod';
 import { preferenceKey } from '../helpers/preference-key.ts';
 
@@ -46,20 +46,11 @@ export const saveWelcomeQuiz = endpoint(
     );
     const selected = countries.filter((code) => code !== 'unsure');
     if (selected.length) {
-      const known = await database(env.DB)
-        .select({
-          n: sql<number>`count(DISTINCT ${schema.pathways.countryCode})`.as('n'),
-        })
-        .from(schema.pathways)
-        .where(
-          and(
-            eq(schema.pathways.published, 1),
-            eq(schema.pathways.archived, 0),
-            inArray(schema.pathways.countryCode, selected),
-          ),
-        )
-        .get();
-      if (known?.n !== selected.length)
+      const visible = await database(env.DB)
+        .selectDistinct({ code: schema.visiblePathways.countryCode })
+        .from(schema.visiblePathways);
+      const known = new Set(visible.map((row) => row.code));
+      if (selected.some((code) => !known.has(code)))
         throw new HttpError(400, 'Unknown destination.');
     }
     const key = await preferenceKey(user ? 'member:' + user.id : guest.id);

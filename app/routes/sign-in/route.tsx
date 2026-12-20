@@ -51,6 +51,7 @@ export function SignIn({ staff = false, title }: { staff?: boolean; title?: stri
   }, [session.user, location.pathname, location.search]);
   const result = useActionData<typeof action>() as any;
   const navigation = useNavigation();
+  const authStatus = new URLSearchParams(location.search).get('auth');
   if (session.user)
     return (
       <Panel>
@@ -67,11 +68,14 @@ export function SignIn({ staff = false, title }: { staff?: boolean; title?: stri
         description={
           staff
             ? 'Use your authorized staff email.'
-            : 'Read three pathways every 24 hours and prepare one application for free.'
+            : 'Sign in to save your progress and prepare applications.'
         }
       />
       <Panel>
         <div className="flow">
+          {authStatus === 'email-required' && (
+            <ErrorMessage message="Use an email code to verify this address and sign in." />
+          )}
           {session.email && (
             <Form id="email-start" method="post" action="/sign-in" className="flow">
               {result?.stage === 'verify' ? (

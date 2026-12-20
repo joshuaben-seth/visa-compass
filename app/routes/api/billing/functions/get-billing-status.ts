@@ -1,8 +1,7 @@
+import { billingCustomer } from '../helpers/customers.ts';
+import { allowances } from '../helpers/allowances.ts';
 import { billingMode, subscribed } from '@/routes/api/billing/helpers/access.ts';
-import {
-  latestSubscription,
-  quote,
-} from '@/routes/api/billing/helpers/subscriptions.ts';
+import { quote } from '@/routes/api/billing/helpers/subscriptions.ts';
 import { json } from '@/routes/api/shared/http.ts';
 import { endpoint } from '@/routes/api/shared/request.ts';
 import { database } from '@db/client.ts';
@@ -12,7 +11,6 @@ import { and, eq } from 'drizzle-orm';
 export const getBillingStatus = endpoint(
   { member: true },
   async ({ env, user, url, country }) => {
-    const order = await latestSubscription(env, user);
     const pending = await database(env.DB)
       .select({
         intent: schema.billingOrders.intent,
@@ -29,9 +27,10 @@ export const getBillingStatus = endpoint(
       )
       .get();
     return json({
+      limits: await allowances(env),
       paid: await subscribed(env, user),
       price: await quote(env, country),
-      canManage: Boolean(order?.customer_id),
+      canManage: Boolean(await billingCustomer(env, user)),
       order: pending,
     });
   },

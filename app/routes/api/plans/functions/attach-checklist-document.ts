@@ -3,6 +3,7 @@ import { requireEditable } from '@/routes/api/billing/helpers/access.ts';
 import {
   maxSize,
   objectKey,
+  privateDocumentMetadata,
   readUpload,
 } from '@/routes/api/documents/helpers/storage.ts';
 import { ownerPlan } from '@/routes/api/plans/helpers/applications.ts';
@@ -120,7 +121,9 @@ export const attachChecklistDocument = endpoint(
       );
     const key = objectKey({ id, user_id: user.id });
     try {
-      await env.DOCUMENTS.put(key, bytes, { httpMetadata: { contentType: mime } });
+      await env.DOCUMENTS.put(key, bytes, {
+        httpMetadata: privateDocumentMetadata(mime),
+      });
       const [saved] = await database(env.DB).batch([
         database(env.DB)
           .update(schema.documents)
@@ -154,6 +157,12 @@ export const attachChecklistDocument = endpoint(
         throw new HttpError(409, 'This application was removed during upload.');
     } catch (error) {
       try {
+        const current = await database(env.DB)
+          .select({ status: schema.documents.status })
+          .from(schema.documents)
+          .where(eq(schema.documents.id, id))
+          .get();
+        if (current?.status === 'ready') return json({ id }, 201);
         await env.DOCUMENTS.delete(key);
         await database(env.DB)
           .delete(schema.documents)

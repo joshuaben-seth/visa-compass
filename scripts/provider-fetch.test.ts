@@ -26,9 +26,9 @@ test('provider requests work in Workers and reject redirects without following t
               } else if (operation === '/opaige') {
                 await provider.request('/fee-balance');
               } else {
-                await provider.review({ id: 'large-file' }, {
+                await provider.review('large-file', {
                   destination: 'GB', from: 'NG', purpose: 'Visit',
-                });
+                }, new Uint8Array(4_000_001));
               }
               return Response.json({ ok: true });
             } catch (error) {
@@ -75,8 +75,6 @@ test('provider requests work in Workers and reject redirects without following t
     },
   });
   try {
-    const bucket = await runtime.getR2Bucket('DOCUMENTS');
-    await bucket.put('review-orders/large-file', new Uint8Array(4_000_001));
     for (const status of [200, 302, 307]) {
       upstreamStatus = status;
       for (const operation of ['catalogue', 'nomad', 'opaige', 'upload']) {

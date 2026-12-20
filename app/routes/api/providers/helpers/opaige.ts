@@ -1,4 +1,5 @@
 import { minor } from '@/routes/api/billing/helpers/money.ts';
+import { checkImageSize } from '@/routes/api/documents/helpers/image-size.ts';
 import { HttpError } from '@/routes/api/shared/http.ts';
 import { database } from '@db/client.ts';
 import * as schema from '@db/schema.ts';
@@ -15,7 +16,9 @@ import type {
 } from '@shared/provider-types.ts';
 import { type Env } from '@workers/env.ts';
 import { and, eq } from 'drizzle-orm';
-import { PDFDocument } from 'pdf-lib';
+import { PDFDocument, PDFName } from 'pdf-lib';
+
+const maxReviewPages = 200;
 
 export async function reviewPDF(
   env: Env,
@@ -40,15 +43,35 @@ export async function reviewPDF(
     if (!doc || (bytes += doc.size) > 40_000_000)
       throw new HttpError(400, 'Choose available files totalling less than 40 MB.');
     const object = await env.DOCUMENTS.get(userId + '/' + f.id);
-    if (!object) throw new HttpError(400, 'A selected file is no longer available.');
+    if (!object || object.size !== doc.size)
+      throw new HttpError(400, 'A selected file is no longer available.');
     const input = await object.arrayBuffer();
     const start = pdf.getPageCount() + 1;
     try {
       if (doc.mime === 'application/pdf') {
         const source = await PDFDocument.load(input);
+        if (pdf.getPageCount() + source.getPageCount() > maxReviewPages)
+          throw new HttpError(
+            400,
+            'Choose files with no more than 200 pages in total.',
+          );
+        const form = source.getForm();
+        if (form.getFields().length) form.flatten({ updateFieldAppearances: false });
+        for (const page of source.getPages()) {
+          page.node.delete(PDFName.of('Annots'));
+          page.node.delete(PDFName.of('AA'));
+        }
         for (const page of await pdf.copyPages(source, source.getPageIndices()))
           pdf.addPage(page);
       } else {
+        if (pdf.getPageCount() >= maxReviewPages)
+          throw new HttpError(
+            400,
+            'Choose files with no more than 200 pages in total.',
+          );
+        if (!['image/png', 'image/jpeg'].includes(doc.mime))
+          throw new HttpError(415, 'Choose a PDF, PNG, or JPEG file.');
+        checkImageSize(new Uint8Array(input), doc.mime);
         const image =
           doc.mime === 'image/png'
             ? await pdf.embedPng(input)
@@ -58,12 +81,13 @@ export async function reviewPDF(
         const height = image.height * scale;
         pdf.addPage([width, height]).drawImage(image, { width, height, x: 0, y: 0 });
       }
-    } catch {
+    } catch (error) {
+      if (error instanceof HttpError) throw error;
       throw new HttpError(
         400,
         'Replace the unreadable or password-protected file “' +
           f.name +
-          '” before paying.',
+          '” before requesting a provider check.',
       );
     }
     if (pdf.getPageCount() < start)
@@ -161,9 +185,11 @@ export class Opaige {
       government: String(amount),
     };
   }
-  async review(order: Pick<ServiceOrder, 'id'>, selection: ServiceSelection) {
-    const object = await this.env.DOCUMENTS.get('review-orders/' + order.id);
-    if (!object) throw new HttpError(409, 'The saved review file is unavailable.');
+  async review(id: string, selection: ServiceSelection, pdf: Uint8Array) {
+    const bytes =
+      pdf.buffer instanceof ArrayBuffer
+        ? new Uint8Array(pdf.buffer, pdf.byteOffset, pdf.byteLength)
+        : new Uint8Array(pdf);
     const fields = {
       destination: selection.destination,
       applies_from: selection.from,
@@ -172,17 +198,17 @@ export class Opaige {
         ? { depart_date: selection.depart, return_date: selection.returnDate }
         : {}),
     };
-    if (object.size <= 4_000_000) {
+    if (bytes.byteLength <= 4_000_000) {
       const form = new FormData();
       for (const [key, value] of Object.entries(fields)) form.set(key, String(value));
       form.set(
         'file',
-        new Blob([await object.arrayBuffer()], { type: 'application/pdf' }),
+        new Blob([bytes], { type: 'application/pdf' }),
         'application.pdf',
       );
-      return this.request('/file-review', form, order.id);
+      return this.request('/file-review', form, id);
     }
-    const upload = await this.request('/file-review/uploads', {}, order.id + '-upload');
+    const upload = await this.request('/file-review/uploads', {}, id + '-upload');
     if (
       typeof upload.upload_url !== 'string' ||
       !upload.upload_url.startsWith('https://') ||
@@ -192,15 +218,12 @@ export class Opaige {
     const sent = await fetch(upload.upload_url, {
       method: 'PUT',
       headers: { 'Content-Type': 'application/pdf' },
-      body: object.body as ReadableStream<Uint8Array>,
+      body: bytes,
       redirect: 'manual',
+      signal: AbortSignal.timeout(55_000),
     });
     if (!sent.ok) throw new HttpError(502, 'The review upload could not be completed.');
-    return this.request(
-      '/file-review',
-      { ...fields, upload_id: upload.upload_id },
-      order.id,
-    );
+    return this.request('/file-review', { ...fields, upload_id: upload.upload_id }, id);
   }
   intake(
     order: Pick<ServiceOrder, 'id'>,

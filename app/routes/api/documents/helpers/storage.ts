@@ -6,11 +6,13 @@ import { type Member } from '@shared/types.ts';
 import { type Env } from '@workers/env.ts';
 import { and, asc, eq, lte, sql } from 'drizzle-orm';
 import { alias } from 'drizzle-orm/sqlite-core';
+import { checkImageSize } from './image-size.ts';
 export const documentsD = alias(schema.documents, 'd');
 export const plansPl = alias(schema.plans, 'pl');
 export const pathwaysP = alias(schema.pathways, 'p');
 
 export const maxSize = 999_999;
+export const maxPassportSize = 10_000_000;
 
 export const formats: Record<string, number[]> = {
   'application/pdf': [0x25, 0x50, 0x44, 0x46, 0x2d],
@@ -20,6 +22,14 @@ export const formats: Record<string, number[]> = {
 
 export const objectKey = (doc: Pick<DocumentRecord, 'user_id' | 'id'>) =>
   doc.user_id + '/' + doc.id;
+
+export function privateDocumentMetadata(mime: string) {
+  return {
+    contentType: mime,
+    contentDisposition: 'attachment',
+    cacheControl: 'private, no-store',
+  };
+}
 
 export async function readUpload(
   request: Request,
@@ -44,6 +54,7 @@ export async function readUpload(
   const bytes = await readBytes(request, limit);
   if (!formats[mime].every((value, index) => bytes[index] === value))
     throw new HttpError(415, 'The file does not match its declared format.');
+  checkImageSize(bytes, mime);
   return { name, mime, bytes };
 }
 

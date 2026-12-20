@@ -9,7 +9,7 @@ import { hasPreparationChecklist } from '@shared/preparation.ts';
 import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
 import { test } from 'node:test';
-import { prepareLocal, startLocal } from './runtime.ts';
+import { prepareTestCatalogue, startLocal } from './runtime.ts';
 
 function guidance(): CatalogueSource {
   const [route] = govUkRoutes(
@@ -109,7 +109,7 @@ test('applicable substantive checklists outrank guidance and source choice is st
 test('checklist-free preparation is blocked through the API and framework actions without losing saved work', async () => {
   const runtime = startLocal();
   try {
-    const db = await prepareLocal(runtime);
+    const db = await prepareTestCatalogue(runtime);
     const origin = (await runtime.ready).origin;
     const route = guidance();
     await db
@@ -210,6 +210,19 @@ test('checklist-free preparation is blocked through the API and framework action
       headers,
     });
     assert.match(await available.text(), /Prepare application/);
+    await db
+      .prepare(
+        "UPDATE visa_providers SET enabled=0 WHERE id IN ('govuk','immigrationok')",
+      )
+      .run();
+    const savedChecklist = await runtime.dispatchFetch(
+      origin + '/pathway/checklist-gate',
+      {
+        headers,
+      },
+    );
+    assert.match(await savedChecklist.text(), /Prepare application/);
+
     const noPassport = await runtime.dispatchFetch(origin + '/api/plans', {
       method: 'POST',
       headers,
@@ -229,9 +242,7 @@ test('checklist-free preparation is blocked through the API and framework action
       .first<string>('snapshot');
     assert.ok(original);
     assert.match(original, /Valid passport/);
-    await db
-      .prepare("UPDATE visa_providers SET enabled=0 WHERE id='immigrationok'")
-      .run();
+    await db.prepare("UPDATE visa_providers SET enabled=1 WHERE id='govuk'").run();
     await db
       .prepare("UPDATE pathways SET revision=revision+1 WHERE id='checklist-gate'")
       .run();
@@ -247,6 +258,81 @@ test('checklist-free preparation is blocked through the API and framework action
         .first('snapshot'),
       original,
     );
+  } finally {
+    await runtime.dispose();
+  }
+});
+
+test('configured free access counts distinct pathways and caps concurrent preparations', async () => {
+  const runtime = startLocal();
+  try {
+    const db = await prepareTestCatalogue(runtime);
+    const origin = (await runtime.ready).origin;
+    const token = 'pricing-access-test'.padEnd(43, 'a');
+    const visitor = 'vc-visitor=00000000-0000-4000-8000-000000000099';
+    await db
+      .prepare(
+        "INSERT INTO users(id,email,name) VALUES('pricing-member','pricing@example.test','Member')",
+      )
+      .run();
+    await db
+      .prepare(
+        'INSERT INTO sessions(digest,user_id,expires_at,verified_email) VALUES(?,?,?,?)',
+      )
+      .bind(
+        createHash('sha256').update(token).digest('base64url'),
+        'pricing-member',
+        Date.now() + 3600000,
+        'pricing@example.test',
+      )
+      .run();
+    const pathwayIds = ['pricing-first', 'pricing-second', 'pricing-third'];
+    for (const id of pathwayIds) {
+      await db
+        .prepare(
+          "INSERT INTO pathways(id,country,country_code,title,category,summary,eligibility,requirements,source,fees,timing,reviewed_on,published) VALUES(?,'United Kingdom','GB',?,'Visit','','',?,'https://authority.example.test/visitor','','','2026-12-05',1)",
+        )
+        .bind(id, id, JSON.stringify(checklist().requirements))
+        .run();
+    }
+    const post = (path: string, body: unknown, member = true) =>
+      runtime.dispatchFetch(origin + path, {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          Origin: origin,
+          Cookie: member ? visitor + '; vc_session=' + token : visitor,
+        },
+        body: JSON.stringify(body),
+      });
+    await post('/api/policies/accept', { accepted: { cookies: '1', terms: '1' } });
+    await db.prepare('INSERT INTO access_settings VALUES(1,1,2)').run();
+
+    assert.equal(
+      (await post('/api/pathways/pricing-first/open', {}, false)).status,
+      200,
+    );
+    assert.equal((await post('/api/pathways/pricing-first/open', {})).status, 200);
+    assert.equal((await post('/api/pathways/pricing-second/open', {})).status, 402);
+    const gated = await runtime.dispatchFetch(origin + '/pathway/pricing-second', {
+      headers: { Cookie: visitor + '; vc_session=' + token },
+    });
+    assert.equal(gated.status, 402);
+    assert.match(await gated.text(), /Explore more pathways/);
+
+    await db.prepare('UPDATE access_settings SET pathway_limit=NULL').run();
+    const starts = await Promise.all(
+      pathwayIds.map((pathwayId) => post('/api/plans', { pathwayId })),
+    );
+    assert.deepEqual(starts.map((response) => response.status).sort(), [201, 201, 402]);
+    for (const response of starts.filter((item) => item.ok)) {
+      const plan = (await response.json()) as { id: string };
+      const details = await runtime.dispatchFetch(origin + '/api/plans/' + plan.id, {
+        headers: { Cookie: 'vc_session=' + token },
+      });
+      assert.equal(details.status, 200);
+      assert.equal(((await details.json()) as { editable: boolean }).editable, true);
+    }
   } finally {
     await runtime.dispose();
   }

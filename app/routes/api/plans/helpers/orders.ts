@@ -1,3 +1,6 @@
+import { billingCustomer } from '@/routes/api/billing/helpers/customers.ts';
+import { releaseCardPayment, savedCardReference } from './saved-card-payment.ts';
+import { reviewProviders } from '@/routes/api/support/helpers/review-jobs.ts';
 import { billingMode } from '@/routes/api/billing/helpers/access.ts';
 import { provider as bachs } from '@/routes/api/billing/helpers/client.ts';
 import { decimal, minor } from '@/routes/api/billing/helpers/money.ts';
@@ -11,7 +14,7 @@ import { database } from '@db/client.ts';
 import * as schema from '@db/schema.ts';
 import countries from '@shared/countries.json';
 import type { Plan, ServiceQuote, ServiceSelection } from '@shared/domain.ts';
-import type { BachsEvent, DocumentCheckResult } from '@shared/provider-types.ts';
+import type { BachsEvent, BachsResponse } from '@shared/provider-types.ts';
 import type { Member } from '@shared/types.ts';
 import type { Env } from '@workers/env.ts';
 import {
@@ -47,15 +50,23 @@ export async function serviceList(env: Env, user: Member, plan: Plan) {
       and(
         eq(schema.visaOffers.pathwayId, plan.pathwayId),
         eq(schema.visaOffers.enabled, 1),
+        eq(schema.visaOffers.service, 'filing'),
       ),
     )
     .all();
-  if (checkoutReady(env))
+  if (checkoutReady(env, 'staff'))
     for (const id of ['staff', ...ids.map((r) => r.id)]) {
-      if (id !== 'staff' && !env.OPAIGE_API_KEY) continue;
+      if (id !== 'staff' && (!checkoutReady(env) || !env.OPAIGE_API_KEY)) continue;
       try {
         const q = await availableQuote(env, plan.id, id);
-        options.push({ id, service: q.service, currency: q.currency, total: q.total });
+        options.push({
+          id,
+          service: q.service,
+          currency: q.currency,
+          total: q.total,
+          repeat: q.repeat,
+          recheck: q.recheck,
+        });
       } catch (e) {
         if (!(e instanceof HttpError)) throw e;
       }
@@ -68,9 +79,9 @@ export async function serviceList(env: Env, user: Member, plan: Plan) {
       quote: schema.serviceOrders.quote,
       selection: schema.serviceOrders.selection,
       expires: schema.serviceOrders.expires,
+      payment_route: schema.serviceOrders.paymentRoute,
       action_url: schema.serviceOrders.actionUrl,
       reason: schema.serviceOrders.reason,
-      result: schema.serviceOrders.result,
     })
     .from(schema.serviceOrders)
     .where(
@@ -84,14 +95,21 @@ export async function serviceList(env: Env, user: Member, plan: Plan) {
     .all();
   return {
     options,
+    hasBillingCustomer: Boolean(await billingCustomer(env, user)),
+    providerAvailable: (await reviewProviders(env)).some((provider) =>
+      provider.purposes.includes(plan.pathway.category),
+    ),
     orders: history.map((o) => {
       const q = JSON.parse(o.quote) as ServiceQuote;
       const selection = JSON.parse(o.selection) as ServiceSelection;
       return {
         id: o.id,
         service: o.service,
+        paymentRoute: o.payment_route,
         state:
-          o.expires <= Date.now() && ['quoted', 'checkout'].includes(o.state)
+          o.expires <= Date.now() &&
+          o.payment_route !== 'card' &&
+          ['quoted', 'checkout'].includes(o.state)
             ? 'expired'
             : o.state,
         price: {
@@ -107,10 +125,6 @@ export async function serviceList(env: Env, user: Member, plan: Plan) {
         expires: o.expires,
         action_url: o.action_url,
         reason: o.reason,
-        result:
-          o.service === 'review' && o.result
-            ? (JSON.parse(o.result) as DocumentCheckResult)
-            : null,
       };
     }),
   };
@@ -137,21 +151,30 @@ export async function selectionFor(
     selection.files = [...new Set(v.files)].map((id) => {
       const f = available.find((d) => d.id === id);
       if (!f) throw new HttpError(400, 'Choose files attached to this application.');
-      return { id: f.id, name: f.name, mime: f.mime };
+      const items = plan.pathway.requirements
+        .filter((item) =>
+          available.some((file) => file.id === id && file.item_id === item.id),
+        )
+        .map(({ id, label }) => ({ id, label }));
+      return { id: f.id, name: f.name, mime: f.mime, items };
     });
   }
-  if (service === 'staff') return selection;
+  if (service === 'staff') {
+    if (!v.providerConsent) return selection;
+    selection.providerConsent = true;
+    selection.category = plan.pathway.category;
+  }
   if (
     ![
       'tourism',
       'business',
       'family',
-      ...(service === 'review' ? ['study', 'transit'] : ['friends']),
+      ...(service === 'staff' ? ['study', 'transit'] : ['friends']),
     ].includes(v.purpose ?? '')
   )
     throw new HttpError(400, 'Choose your travel purpose.');
   selection.purpose = v.purpose;
-  if (service === 'review') {
+  if (service === 'staff') {
     if (!v.from || !codes.has(v.from))
       throw new HttpError(400, 'Choose the country where you will apply.');
     selection.from = v.from;
@@ -263,40 +286,58 @@ export async function servicePaymentEvent(env: Env, event: BachsEvent) {
     return true;
   }
   if (
-    !['checkout.completed', 'checkout.expired', 'collection.succeeded'].includes(
-      event.type,
-    )
+    ![
+      'checkout.completed',
+      'checkout.expired',
+      'collection.succeeded',
+      'collection.failed',
+    ].includes(event.type)
   )
     return false;
-  const id = d.metadata?.vc_service_order ?? d.reference ?? '';
+  let reference = d.reference;
+  let payment: BachsResponse | undefined;
+  if (
+    !reference &&
+    !d.checkout_id &&
+    d.charge_id &&
+    event.type.startsWith('collection.')
+  ) {
+    const pending = await database(env.DB)
+      .select({ id: schema.serviceOrders.id })
+      .from(schema.serviceOrders)
+      .where(
+        and(
+          eq(schema.serviceOrders.mode, mode),
+          eq(schema.serviceOrders.paymentRoute, 'card'),
+          eq(schema.serviceOrders.state, 'checkout'),
+        ),
+      )
+      .get();
+    if (pending) {
+      payment = await bachs(env, '/payments/' + encodeURIComponent(d.charge_id));
+      reference = payment.reference;
+    }
+  }
+  const cardReference =
+    !d.checkout_id && reference?.startsWith(savedCardReference) ? reference : undefined;
+  const id = cardReference
+    ? cardReference.slice(savedCardReference.length)
+    : (d.metadata?.vc_service_order ?? reference ?? '');
+  if ((!id && !d.checkout_id) || (event.type === 'collection.failed' && !cardReference))
+    return false;
   const o = await database(env.DB)
     .select({
       id: schema.serviceOrders.id,
       plan_id: schema.serviceOrders.planId,
       user_id: schema.serviceOrders.userId,
-      mode: schema.serviceOrders.mode,
       service: schema.serviceOrders.service,
-      offer_id: schema.serviceOrders.offerId,
       quote: schema.serviceOrders.quote,
-      selection: schema.serviceOrders.selection,
       expires: schema.serviceOrders.expires,
       created: schema.serviceOrders.created,
-      state: schema.serviceOrders.state,
       checkout_id: schema.serviceOrders.checkoutId,
-      checkout_url: schema.serviceOrders.checkoutUrl,
       charge_id: schema.serviceOrders.chargeId,
-      remote_id: schema.serviceOrders.remoteId,
-      action_url: schema.serviceOrders.actionUrl,
-      result: schema.serviceOrders.result,
-      lease_until: schema.serviceOrders.leaseUntil,
-      next_check: schema.serviceOrders.nextCheck,
-      reason: schema.serviceOrders.reason,
+      payment_route: schema.serviceOrders.paymentRoute,
       invalidated: schema.serviceOrders.invalidated,
-      intake_started: schema.serviceOrders.intakeStarted,
-      adjustment: schema.serviceOrders.adjustment,
-      submitted_at: schema.serviceOrders.submittedAt,
-      attempts: schema.serviceOrders.attempts,
-      pdf_removed: schema.serviceOrders.pdfRemoved,
     })
     .from(schema.serviceOrders)
     .where(
@@ -307,6 +348,11 @@ export async function servicePaymentEvent(env: Env, event: BachsEvent) {
     )
     .get();
   if (!o) return false;
+  const isCard = Boolean(cardReference && o.payment_route === 'card');
+  if (event.type === 'collection.failed') {
+    if (isCard) await releaseCardPayment(env, o.id);
+    return true;
+  }
   if (o.checkout_id && d.checkout_id && o.checkout_id !== d.checkout_id)
     throw new Error('Conflicting checkout reference');
   if (event.type === 'checkout.expired') {
@@ -323,28 +369,44 @@ export async function servicePaymentEvent(env: Env, event: BachsEvent) {
     return true;
   }
   if (event.type !== 'collection.succeeded') return true;
-  if (!d.charge_id || !d.checkout_id) throw new Error('Missing collection identifiers');
-  if (
-    o.charge_id === d.charge_id ||
-    (await database(env.DB)
-      .select({ '1': sql<number>`${1}`.as('1') })
-      .from(schema.serviceRefunds)
-      .where(
-        and(
-          eq(schema.serviceRefunds.mode, mode),
-          eq(schema.serviceRefunds.chargeId, d.charge_id),
-        ),
-      )
-      .get())
-  )
-    return true;
+  if (!d.charge_id || (!d.checkout_id && !cardReference))
+    throw new Error('Missing collection identifiers');
+  const appliedCharge = database(env.DB)
+    .select({ id: otherOrder.id })
+    .from(otherOrder)
+    .where(and(eq(otherOrder.mode, mode), eq(otherOrder.chargeId, d.charge_id)));
+  const scheduledRefund = database(env.DB)
+    .select({ order: schema.serviceRefunds.orderId })
+    .from(schema.serviceRefunds)
+    .where(
+      and(
+        eq(schema.serviceRefunds.mode, mode),
+        eq(schema.serviceRefunds.chargeId, d.charge_id),
+      ),
+    );
+  if ((await appliedCharge.get()) || (await scheduledRefund.get())) return true;
   const q = JSON.parse(o.quote) as ServiceQuote;
   const paidAt = Date.parse(d.succeeded_at ?? event.created_at ?? '');
   if (!Number.isFinite(paidAt)) throw new Error('Missing settlement time');
+  const fee =
+    isCard && d.fee_bearer === 'customer' && d.processing_fee_currency === d.currency
+      ? minor(d.processing_fee ?? '0', d.currency ?? q.currency)
+      : 0;
+  let amountMatches = false;
+  if (d.currency === q.currency) {
+    amountMatches = minor(d.amount, q.currency) - fee === minor(q.total, q.currency);
+  } else if (isCard && d.status === 'SUCCEEDED') {
+    // A converted collection reports the card currency. Check the requested amount
+    // on the Bachs payment before fulfilling the original quote.
+    payment ??= await bachs(env, '/payments/' + encodeURIComponent(d.charge_id));
+    if (payment.reference !== cardReference || payment.status !== 'succeeded')
+      throw new Error('Saved-card settlement awaiting confirmation');
+    amountMatches =
+      payment.currency === q.currency &&
+      minor(payment.amount, q.currency) === minor(q.total, q.currency);
+  }
   const correct =
-    d.status === 'SUCCEEDED' &&
-    d.currency === q.currency &&
-    minor(d.amount, d.currency) === minor(q.total, q.currency);
+    d.status === 'SUCCEEDED' && (!cardReference || isCard) && amountMatches;
   if (
     correct &&
     !o.charge_id &&
@@ -354,7 +416,7 @@ export async function servicePaymentEvent(env: Env, event: BachsEvent) {
       .where(and(eq(schema.plans.id, o.plan_id), eq(schema.plans.userId, o.user_id)))
       .get()) &&
     paidAt >= o.created - 1000 &&
-    paidAt < Math.min(o.expires, o.invalidated ?? Infinity)
+    paidAt < Math.min(isCard ? Infinity : o.expires, o.invalidated ?? Infinity)
   ) {
     const [, claimed] = await database(env.DB).batch([
       database(env.DB)
@@ -371,6 +433,8 @@ export async function servicePaymentEvent(env: Env, event: BachsEvent) {
             eq(schema.serviceOrders.service, o.service),
             gte(schema.serviceOrders.created, o.created),
             inArray(schema.serviceOrders.state, ['quoted', 'checkout']),
+            notExists(appliedCharge),
+            notExists(scheduledRefund),
             exists(
               database(env.DB)
                 .select({ id: otherOrder.id })
@@ -390,7 +454,12 @@ export async function servicePaymentEvent(env: Env, event: BachsEvent) {
         ),
       database(env.DB)
         .update(schema.serviceOrders)
-        .set({ state: 'paid', chargeId: d.charge_id, checkoutId: d.checkout_id })
+        .set({
+          state: 'paid',
+          chargeId: d.charge_id,
+          checkoutId: d.checkout_id ?? null,
+          reason: null,
+        })
         .where(
           and(
             eq(schema.serviceOrders.id, o.id),
@@ -416,18 +485,8 @@ export async function servicePaymentEvent(env: Env, event: BachsEvent) {
               isNull(schema.serviceOrders.invalidated),
               gt(schema.serviceOrders.invalidated, paidAt),
             ),
-            notExists(
-              database(env.DB)
-                .select({ id: otherOrder.id })
-                .from(otherOrder)
-                .where(
-                  and(
-                    ne(otherOrder.id, o.id),
-                    eq(otherOrder.mode, mode),
-                    eq(otherOrder.chargeId, d.charge_id),
-                  ),
-                ),
-            ),
+            notExists(appliedCharge),
+            notExists(scheduledRefund),
             notExists(
               database(env.DB)
                 .select({ id: otherOrder.id })
@@ -472,12 +531,22 @@ export async function servicePaymentEvent(env: Env, event: BachsEvent) {
   await database(env.DB).batch([
     database(env.DB)
       .insert(schema.serviceRefunds)
-      .values({
-        mode: mode,
-        chargeId: d.charge_id,
-        orderId: o.id,
-        reference: 'vc-refund-' + d.charge_id,
-      })
+      .select(
+        database(env.DB)
+          .select({
+            mode: schema.serviceOrders.mode,
+            chargeId: sql<string>`${d.charge_id}`.as('charge_id'),
+            orderId: schema.serviceOrders.id,
+            state: sql<string>`'pending'`.as('state'),
+            remoteId: sql<null>`null`.as('remote_id'),
+            reference: sql<string>`${'vc-refund-' + d.charge_id}`.as('reference'),
+            amount: sql<null>`null`.as('amount'),
+            nextAttempt: sql<number>`0`.as('next_attempt'),
+            attempts: sql<number>`0`.as('attempts'),
+          })
+          .from(schema.serviceOrders)
+          .where(and(eq(schema.serviceOrders.id, o.id), notExists(appliedCharge))),
+      )
       .onConflictDoNothing(),
     database(env.DB)
       .update(schema.serviceOrders)
@@ -488,7 +557,9 @@ export async function servicePaymentEvent(env: Env, event: BachsEvent) {
       .where(
         and(
           eq(schema.serviceOrders.id, o.id),
-          sql`${schema.serviceOrders.chargeId} IS NULL`,
+          isNull(schema.serviceOrders.chargeId),
+          cardReference ? eq(schema.serviceOrders.paymentRoute, 'card') : undefined,
+          inArray(schema.serviceOrders.id, scheduledRefund),
         ),
       ),
   ]);

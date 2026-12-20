@@ -17,21 +17,25 @@ import {
 } from 'drizzle-orm';
 export const getProfile = endpoint({ member: true }, async ({ env, user }) => {
   const db = database(env.DB);
-  const passportItems = jsonItems(schema.pathways.passportCountries, '$', 'passport');
+  const passportItems = jsonItems(
+    schema.visiblePathways.passportCountries,
+    '$',
+    'passport',
+  );
   const held = db
     .select({ country: schema.memberPassports.countryCode })
     .from(schema.memberPassports)
     .where(eq(schema.memberPassports.userId, user.id));
   const interests = db
-    .select({ category: schema.pathways.category })
+    .select({ category: schema.visiblePathways.category })
     .from(schema.memberPathwayHistory)
     .innerJoin(
-      schema.pathways,
-      eq(schema.pathways.id, schema.memberPathwayHistory.pathwayId),
+      schema.visiblePathways,
+      eq(schema.visiblePathways.id, schema.memberPathwayHistory.pathwayId),
     )
     .where(eq(schema.memberPathwayHistory.userId, user.id));
-  const passportMatch = sql<number>`json_array_length(${schema.pathways.passportCountries})>0`;
-  const interestMatch = inArray(schema.pathways.category, interests);
+  const passportMatch = sql<number>`json_array_length(${schema.visiblePathways.passportCountries})>0`;
+  const interestMatch = inArray(schema.visiblePathways.category, interests);
   const [passports, history, suggestions, identity] = await db.batch([
     db
       .select({
@@ -52,43 +56,38 @@ export const getProfile = endpoint({ member: true }, async ({ env, user }) => {
       .orderBy(schema.memberPassports.countryCode),
     db
       .select({
-        id: schema.pathways.id,
-        title: schema.pathways.title,
-        country: schema.pathways.country,
-        category: schema.pathways.category,
+        id: schema.visiblePathways.id,
+        title: schema.visiblePathways.title,
+        country: schema.visiblePathways.country,
+        category: schema.visiblePathways.category,
         last_viewed: schema.memberPathwayHistory.lastViewed,
       })
       .from(schema.memberPathwayHistory)
       .innerJoin(
-        schema.pathways,
-        eq(schema.pathways.id, schema.memberPathwayHistory.pathwayId),
+        schema.visiblePathways,
+        eq(schema.visiblePathways.id, schema.memberPathwayHistory.pathwayId),
       )
-      .where(
-        and(
-          eq(schema.memberPathwayHistory.userId, user.id),
-          eq(schema.pathways.published, 1),
-          eq(schema.pathways.archived, 0),
-        ),
+      .where(eq(schema.memberPathwayHistory.userId, user.id))
+      .orderBy(
+        desc(schema.memberPathwayHistory.lastViewed),
+        schema.visiblePathways.title,
       )
-      .orderBy(desc(schema.memberPathwayHistory.lastViewed), schema.pathways.title)
       .limit(12),
     db
       .select({
-        id: schema.pathways.id,
-        title: schema.pathways.title,
-        country: schema.pathways.country,
-        category: schema.pathways.category,
+        id: schema.visiblePathways.id,
+        title: schema.visiblePathways.title,
+        country: schema.visiblePathways.country,
+        category: schema.visiblePathways.category,
         passport_match: passportMatch,
         interest_match: interestMatch,
       })
-      .from(schema.pathways)
+      .from(schema.visiblePathways)
       .where(
         and(
-          eq(schema.pathways.published, 1),
-          eq(schema.pathways.archived, 0),
-          notInArray(schema.pathways.countryCode, held),
+          notInArray(schema.visiblePathways.countryCode, held),
           or(
-            eq(schema.pathways.passportCountries, '[]'),
+            eq(schema.visiblePathways.passportCountries, '[]'),
             exists(
               db
                 .select({ userId: schema.memberPassports.userId })
@@ -110,7 +109,7 @@ export const getProfile = endpoint({ member: true }, async ({ env, user }) => {
               .where(
                 and(
                   eq(schema.plans.userId, user.id),
-                  eq(schema.plans.pathwayId, schema.pathways.id),
+                  eq(schema.plans.pathwayId, schema.visiblePathways.id),
                 ),
               ),
           ),
@@ -121,7 +120,7 @@ export const getProfile = endpoint({ member: true }, async ({ env, user }) => {
               .where(
                 and(
                   eq(schema.memberPathwayHistory.userId, user.id),
-                  eq(schema.memberPathwayHistory.pathwayId, schema.pathways.id),
+                  eq(schema.memberPathwayHistory.pathwayId, schema.visiblePathways.id),
                 ),
               ),
           ),
@@ -130,9 +129,9 @@ export const getProfile = endpoint({ member: true }, async ({ env, user }) => {
       .orderBy(
         desc(passportMatch),
         desc(interestMatch),
-        desc(schema.pathways.reviewedOn),
-        schema.pathways.country,
-        schema.pathways.title,
+        desc(schema.visiblePathways.reviewedOn),
+        schema.visiblePathways.country,
+        schema.visiblePathways.title,
       )
       .limit(4),
     db

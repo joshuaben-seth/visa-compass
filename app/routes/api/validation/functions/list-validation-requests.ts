@@ -1,6 +1,6 @@
 import { endpoint } from '@/routes/api/shared/index.ts';
 import { database } from '@db/client.ts';
-import { pathways, validationRequests } from '@db/schema.ts';
+import { pathways, users, validationRequests } from '@db/schema.ts';
 import { desc, eq, sql } from 'drizzle-orm';
 export const listValidationRequests = endpoint(
   { admin: 'validation' },
@@ -18,16 +18,17 @@ export const listValidationRequests = endpoint(
         reviewing: validationRequests.reviewing,
         reply: validationRequests.reply,
         seen: validationRequests.seen,
+        email: users.email,
         title: pathways.title,
         country: pathways.country,
       })
       .from(validationRequests)
+      .leftJoin(users, eq(users.id, validationRequests.userId))
       .innerJoin(pathways, eq(pathways.id, validationRequests.pathwayId))
       .orderBy(
         desc(sql`${validationRequests.state}='open'`),
         desc(validationRequests.createdAt),
       )
-      .limit(100)
       .all();
     return { requests };
   },

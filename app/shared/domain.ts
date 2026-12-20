@@ -120,10 +120,13 @@ export interface DocumentSummary {
   tag: string | null;
   created_at: string;
   item_id?: string;
+  items?: { id: string; label: string }[];
   passport_country?: string | null;
   automatic?: boolean;
 }
 export interface ServiceQuote {
+  recheck?: string;
+  repeat?: boolean;
   service: string;
   route: string;
   currency: string;
@@ -134,7 +137,9 @@ export interface ServiceQuote {
 }
 export interface ServiceSelection {
   parent?: string;
-  files: Pick<DocumentSummary, 'id' | 'name' | 'mime'>[];
+  files: Pick<DocumentSummary, 'id' | 'name' | 'mime' | 'items'>[];
+  providerConsent?: boolean;
+  category?: string;
   destination: string;
   consentedAt: string;
   purpose?: string;

@@ -26,8 +26,8 @@ test('public analytics counts visible transitions and joins the signup journey',
   screenView(guest, 'explore', '', '', 'skipped');
   screenView(guest, 'explore');
   screenView(guest, 'pathway', 'canada-study');
-  screenView(guest, 'sign_up', 'example-path', 'pathway_limit');
-  screenView(guest, 'sign_up', 'example-path', 'pathway_limit');
+  screenView(guest, 'sign_up', 'example-path', 'prepare_application');
+  screenView(guest, 'sign_up', 'example-path', 'prepare_application');
   screenView(guest, '');
   const member = {
     ...guest,

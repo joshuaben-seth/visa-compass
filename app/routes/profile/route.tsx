@@ -17,6 +17,8 @@ import {
 } from '@/components/ui.tsx';
 import { useSession } from '@/lib/session.ts';
 import { getBillingStatus } from '@/routes/api/billing/functions/index.ts';
+import { maxPassportSize } from '@/routes/api/documents/helpers/storage.ts';
+import { uploadForm } from '@/routes/api/documents/helpers/upload-form.ts';
 import { listApplications } from '@/routes/api/plans/functions/index.ts';
 import {
   getProfile,
@@ -51,22 +53,28 @@ export async function loader(args: LoaderFunctionArgs) {
 
 export async function action(args: ActionFunctionArgs) {
   requireActionOrigin(args.request);
-  const form = await args.request.formData();
+  const parsed = await uploadForm(args, maxPassportSize);
+  if (!parsed.form) return data({ error: parsed.error }, { status: parsed.status });
+  const form = parsed.form;
   const file = form.get('passport-file');
   const country = String(form.get('country'));
   if (!(file instanceof File) || !file.size)
     return data({ error: 'Choose a passport file.' }, { status: 400 });
+  if (file.size > maxPassportSize)
+    return data({ error: 'Choose a passport file up to 10 MB.' }, { status: 413 });
   const headers = new Headers(args.request.headers);
-  headers.set('Origin', new URL(args.request.url).origin);
+  headers.delete('Content-Length');
+  headers.set('Origin', args.url.origin);
   headers.set('Content-Type', file.type);
   headers.set('X-Filename', encodeURIComponent(file.name));
   const response = await uploadPassport({
     ...args,
     params: { country },
-    request: new Request(
-      new URL('/api/profile/passports/' + country, args.request.url),
-      { method: 'PUT', headers, body: await file.arrayBuffer() },
-    ),
+    request: new Request(new URL('/api/profile/passports/' + country, args.url), {
+      method: 'PUT',
+      headers,
+      body: await file.arrayBuffer(),
+    }),
   });
   return data(await response.json(), { status: response.status });
 }
@@ -364,7 +372,7 @@ export default function Profile() {
             <CheckoutButton
               action="/api/billing/portal"
               payload={{}}
-              label="Manage subscription"
+              label="Manage subscription and payment methods"
             />
           )}
           {session.user?.role === 'admin' && (

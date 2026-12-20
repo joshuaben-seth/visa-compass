@@ -858,12 +858,38 @@ dialog::backdrop {
 }
 .search > .icon {
   position: absolute;
+  z-index: 1;
+  pointer-events: none;
   left: 0.85rem;
   top: 50%;
   transform: translateY(-50%);
 }
 .search input[type='search'] {
   padding-inline-start: 2.5rem;
+}
+.search-input {
+  position: relative;
+  display: block;
+  width: 100%;
+  min-width: 0;
+}
+.search-input input[type='search'] {
+  width: 100%;
+  padding-inline-end: 3rem;
+}
+.search-input input::-webkit-search-cancel-button,
+.search-input input::-webkit-search-decoration {
+  appearance: none;
+}
+.search-input .search-clear {
+  position: absolute;
+  inset-inline-end: 1px;
+  top: 50%;
+  transform: translateY(-50%);
+  min-width: 44px;
+  min-height: 44px;
+  color: var(--wine);
+  background: transparent;
 }
 .icon-button {
   display: inline-grid;
@@ -1147,6 +1173,13 @@ body:has(dialog[open]) {
   }
 }
 
+.directory-toolbar {
+  position: sticky;
+  top: 0;
+  z-index: 2;
+  padding-block: 0.3rem;
+  background: var(--paper);
+}
 .directory-header {
   display: flex;
   align-items: center;
@@ -1204,10 +1237,11 @@ destination-picker {
   overflow: hidden;
 }
 .country-menu > input,
+.country-menu > .search-input,
 .country-menu > button {
   flex: none;
 }
-.country-menu > input[type='search'] {
+.country-menu input[type='search'] {
   font-size: max(1rem, 16px);
 }
 .country-options {
@@ -1285,13 +1319,8 @@ destination-picker {
     display: none;
   }
   .directory-toolbar {
-    position: sticky;
-    top: 0;
-    z-index: 2;
-    padding-block: 0.3rem;
     margin-inline: calc(-1 * var(--gutter));
     padding-inline: var(--gutter);
-    background: var(--paper);
   }
   .directory-header {
     gap: 0.3rem;
@@ -1655,20 +1684,14 @@ button.country-option[aria-pressed='true'] {
   border-color: var(--wine);
   box-shadow: inset 0 3px var(--wine);
 }
-.upgrade-checkout,
-.upgrade-reset {
+.upgrade-checkout {
   border-top: 1px solid var(--rule);
   padding-top: 0.85rem;
-}
-.upgrade-checkout {
   display: grid;
   gap: 0.45rem;
 }
 .upgrade-checkout strong {
   font-size: 1.5rem;
-}
-.upgrade-reset strong {
-  display: block;
 }
 @media (max-width: 600px) {
   .upgrade-plans {

@@ -1,6 +1,8 @@
-import { json } from '@/routes/api/shared/http.ts';
+import { endpoint } from '@/routes/api/shared/request.ts';
 import countries from '@shared/countries.json';
+import { enabledCodes } from '../helpers/enabled-codes.ts';
 
-export function listCountries() {
-  return json(countries);
-}
+export const listCountries = endpoint({ public: true }, async ({ env }) => {
+  const enabled = await enabledCodes(env.DB);
+  return countries.filter((country) => enabled.has(country.code));
+});

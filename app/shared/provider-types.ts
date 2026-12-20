@@ -27,6 +27,10 @@ export interface BachsResponse {
   amount_paid?: string | number;
   amount_remaining?: string | number;
   charge_id?: string;
+  payment_id?: string;
+  fee_bearer?: string;
+  processing_fee?: string;
+  processing_fee_currency?: string;
   subscription_id?: string;
   invoice_id?: string;
   reference?: string;

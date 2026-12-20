@@ -11,6 +11,7 @@ export const quotePayload = z.object({
   action: z.literal('quote'),
   offer: z.string().min(1),
   consent: z.boolean().optional(),
+  providerConsent: z.boolean().optional(),
   accepted: z.boolean().optional(),
   files: z.array(z.string()).optional(),
   purpose: z.string().optional(),
@@ -22,7 +23,12 @@ export const quotePayload = z.object({
 });
 export const servicePayload = z.discriminatedUnion('action', [
   quotePayload,
-  z.object({ action: z.literal('pay'), id: z.string().min(1), accepted: z.boolean() }),
+  z.object({
+    action: z.literal('pay'),
+    id: z.string().min(1),
+    accepted: z.boolean(),
+    payment: z.enum(['hosted', 'hosted-save', 'card']).default('hosted'),
+  }),
   z.object({ action: z.literal('cancel'), id: z.string().min(1) }),
 ]);
 export type ServicePayload = z.infer<typeof quotePayload>;

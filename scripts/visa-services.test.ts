@@ -1,3 +1,4 @@
+import { sendReviewJob } from '@/routes/api/support/helpers/review-jobs.ts';
 import { minor } from '@/routes/api/billing/helpers/money.ts';
 import { unpack } from '@/routes/api/pathways/helpers/catalogue.ts';
 import { opaigeWebhook, serviceWork } from '@/routes/api/plans/helpers/work.ts';
@@ -16,13 +17,17 @@ import {
   reviewPDF,
   reviewResult,
 } from '@/routes/api/providers/helpers/opaige.ts';
-import { availableQuote, offerPrice } from '@/routes/api/providers/helpers/pricing.ts';
+import {
+  availableQuote,
+  offerPrice,
+  checkoutReady,
+} from '@/routes/api/providers/helpers/pricing.ts';
 import { type Env } from '@workers/env.ts';
 import assert from 'node:assert/strict';
-import { createHmac } from 'node:crypto';
+import { createHash, createHmac } from 'node:crypto';
 import { test } from 'node:test';
 import { PDFDocument } from 'pdf-lib';
-import { prepareLocal, startLocal } from './runtime.ts';
+import { prepareTestCatalogue, startLocal } from './runtime.ts';
 
 test('Offer overrides and party estimates keep government fees and proof of funds separate', () => {
   const o = {
@@ -94,7 +99,7 @@ test('Two catalogue adapters stage, deduplicate, keep the last good feed and exp
   const runtime = startLocal();
   const fetchOriginal = globalThis.fetch;
   try {
-    const db = await prepareLocal(runtime);
+    const db = await prepareTestCatalogue(runtime);
     const env = {
       DB: db,
       DOCUMENTS: await runtime.getR2Bucket('DOCUMENTS'),
@@ -317,7 +322,7 @@ test('Opaige maps review evidence, waits for the declaration and reconciles an u
   const runtime = startLocal();
   const original = globalThis.fetch;
   try {
-    const db = await prepareLocal(runtime);
+    const db = await prepareTestCatalogue(runtime);
     const bucket = await runtime.getR2Bucket('DOCUMENTS');
     const env = { DB: db, DOCUMENTS: bucket, OPAIGE_API_KEY: 'test' } as unknown as Env;
     const pdf = await PDFDocument.create();
@@ -355,6 +360,7 @@ test('Opaige maps review evidence, waits for the declaration and reconciles an u
       ).findings[0].evidence[0].file,
       'Test.pdf',
     );
+    let providerRequests = 0;
     let signed = false;
     let submitted = false;
     let submits = 0;
@@ -376,6 +382,7 @@ test('Opaige maps review evidence, waits for the declaration and reconciles an u
           ],
         });
       if (p.endsWith('/file-review')) {
+        providerRequests++;
         assert.ok(init?.body instanceof FormData);
         return Response.json({
           id: 'r1',
@@ -428,15 +435,68 @@ test('Opaige maps review evidence, waits for the declaration and reconciles an u
       await db.prepare('UPDATE service_orders SET next_check=0').run();
       await serviceWork(env);
     };
-    await bucket.put('review-orders/review', prepared.data);
-    await order(
-      'review',
-      'review',
-      { destination: 'GB', from: 'NG', purpose: 'tourism', pages: prepared.pages },
-      {},
-    );
+    await db
+      .prepare("UPDATE visa_providers SET enabled=1, purposes=? WHERE id='opaige'")
+      .bind(JSON.stringify(['Visit']))
+      .run();
+    await db
+      .prepare(
+        "INSERT INTO visa_offers(id,pathway_id,service,route,enabled,currency,supplier,government,expires,markup_mode,markup,recheck_price) VALUES('check','uk-visitor','review','',1,'NGN','4500','0','2099-01-01','flat','15500','8000.00')",
+      )
+      .run();
+    await assert.rejects(availableQuote(env, 'plan', 'check'));
+    await db
+      .prepare(
+        "UPDATE review_settings SET fee='20000.00',repeat_fee='8000.00',currency='NGN'",
+      )
+      .run();
+    const live = {
+      ...env,
+      BACHS_MODE: 'live' as const,
+      BACHS_API_KEY: 'sk_live_test',
+      BACHS_WEBHOOK_SECRET: 'test',
+      OPAIGE_API_KEY: undefined,
+    };
+    assert.equal(checkoutReady(live, 'staff'), true);
+    assert.equal(checkoutReady(live, 'filing'), false);
+    const first = await availableQuote(env, 'plan', 'staff');
+    assert.equal(first.total, '20000.00');
+    const selection = {
+      destination: 'GB',
+      from: 'NG',
+      purpose: 'tourism',
+      providerConsent: true,
+      category: 'Visit',
+      consentedAt: new Date().toISOString(),
+      files: [{ id: 'file', name: 'Test.pdf', mime: 'application/pdf' }],
+    };
+    await order('review', 'staff', selection, first);
     await work();
-    assert.equal((await get('review')).state, 'complete');
+    assert.equal((await get('review')).state, 'staff_queue');
+    assert.equal(providerRequests, 0);
+    await sendReviewJob(env, 'review', 'member', 'admin', 'opaige', selection);
+    await sendReviewJob(env, 'review', 'member', 'admin', 'opaige', selection);
+    assert.equal(providerRequests, 2);
+    assert.equal(
+      await db
+        .prepare(
+          "SELECT count(*) FROM review_jobs WHERE state='complete' AND json_extract(report,'$.findings[0].title')='Check page'",
+        )
+        .first('count(*)'),
+      2,
+    );
+    assert.equal((await get('review')).state, 'staff_queue');
+    assert.equal((await get('review')).result, null);
+    await db
+      .prepare("UPDATE service_orders SET state='complete' WHERE id='review'")
+      .run();
+    const repeat = await availableQuote(env, 'plan', 'staff');
+    assert.equal(repeat.total, '8000.00');
+    assert.equal(repeat.repeat, true);
+    assert.equal(
+      (await availableQuote({ ...env, BACHS_MODE: 'live' }, 'plan', 'staff')).total,
+      '20000.00',
+    );
     const quote = { route: 'au-600', government: '20.00', currency: 'USD' };
     await assert.rejects(new Opaige(env).wallet(quote.route, quote));
     await order(
@@ -511,6 +571,199 @@ test('Opaige maps review evidence, waits for the declaration and reconciles an u
     );
   } finally {
     globalThis.fetch = original;
+    await runtime.dispose();
+  }
+});
+
+test('optional card storage and saved-card payments keep the original quote and require settlement', async () => {
+  const requests: Array<{
+    path: string;
+    key: string | null;
+    body: Record<string, unknown>;
+  }> = [];
+  const secret = 'saved-card-test';
+  let chargeReference: unknown;
+  let paymentSearchReady = true;
+  const runtime = startLocal({
+    bindings: {
+      BACHS_API_KEY: 'sk_sandbox_test',
+      BACHS_WEBHOOK_SECRET: secret,
+      BACHS_MODE: 'sandbox',
+    },
+    outboundService: async (request: Request) => {
+      const path = new URL(request.url).pathname;
+      requests.push({
+        path,
+        key: request.headers.get('Idempotency-Key'),
+        body:
+          request.method === 'POST'
+            ? ((await request.json()) as Record<string, unknown>)
+            : {},
+      });
+      if (path === '/v1/customers')
+        return Response.json({ customer_id: 'cust_saved_card' });
+      if (path === '/v1/checkout-sessions')
+        return Response.json({
+          checkout_id: 'chk_saved_card',
+          checkout_url: 'https://checkout.bachs.io/c/fixture',
+        });
+      if (path === '/v1/charges') {
+        chargeReference = requests.at(-1)?.body.reference;
+        return Response.json({ payment_id: 'ch_saved_card', status: 'processing' });
+      }
+      if (path === '/v1/payments')
+        return Response.json({
+          items: paymentSearchReady
+            ? [{ reference: chargeReference, status: 'processing' }]
+            : [],
+        });
+      if (path === '/v1/payments/ch_saved_card')
+        return Response.json({
+          reference: chargeReference,
+          status: 'succeeded',
+          amount: '16.00',
+          currency: 'USD',
+        });
+      return new Response(null, { status: 404 });
+    },
+  });
+  try {
+    const db = await prepareTestCatalogue(runtime);
+    const origin = (await runtime.ready).origin;
+    const planId = crypto.randomUUID();
+    const token = 'saved-card-member'.padEnd(43, 'a');
+    await db
+      .prepare(
+        "INSERT INTO users(id,email,name) VALUES('card-user','card@example.test','Card User')",
+      )
+      .run();
+    await db
+      .prepare(
+        'INSERT INTO sessions(digest,user_id,expires_at,verified_email) VALUES(?,?,?,?)',
+      )
+      .bind(
+        createHash('sha256').update(token).digest('base64url'),
+        'card-user',
+        Date.now() + 3600000,
+        'card@example.test',
+      )
+      .run();
+    await db
+      .prepare(
+        "INSERT INTO pathways(id,country,country_code,title,category,summary,eligibility,requirements,source,fees,timing,reviewed_on,published) VALUES('card-visit','United Kingdom','GB','Visit','Visit','','','[]','','','','2026-01-01',1)",
+      )
+      .run();
+    await db
+      .prepare(
+        "INSERT INTO plans(id,user_id,pathway_id,snapshot) VALUES(?,'card-user','card-visit',?)",
+      )
+      .bind(
+        planId,
+        JSON.stringify({ id: 'card-visit', title: 'Visit', requirements: [] }),
+      )
+      .run();
+    await db
+      .prepare("UPDATE review_settings SET fee='16.00',repeat_fee=NULL,currency='USD'")
+      .run();
+
+    const post = (path: string, body: unknown) =>
+      runtime.dispatchFetch(origin + path, {
+        method: 'POST',
+        headers: {
+          Origin: origin,
+          Cookie: 'vc_session=' + token,
+          'Content-Type': 'application/json',
+        },
+        body: JSON.stringify(body),
+      });
+    await post('/api/policies/accept', { accepted: { cookies: '1', terms: '1' } });
+    const quote = await availableQuote({ DB: db } as Env, planId, 'staff');
+    const seedOrder = (id: string) =>
+      db
+        .prepare(
+          "INSERT INTO service_orders(id,plan_id,user_id,mode,service,offer_id,quote,selection,expires,created) VALUES(?,?,'card-user','sandbox','staff','staff',?,'{}',?,?)",
+        )
+        .bind(id, planId, JSON.stringify(quote), Date.now() + 60000, Date.now())
+        .run();
+    const services = '/api/plans/' + planId + '/services';
+    await seedOrder('save-card-order');
+    const hosted = await post(services, {
+      action: 'pay',
+      id: 'save-card-order',
+      accepted: true,
+      payment: 'hosted-save',
+    });
+    assert.equal(hosted.status, 200, await hosted.text());
+    assert.equal(requests[1].body.save_payment_method, true);
+    assert.deepEqual(requests[1].body.customer, { customer_id: 'cust_saved_card' });
+    await db
+      .prepare("UPDATE service_orders SET state='expired' WHERE id='save-card-order'")
+      .run();
+
+    await seedOrder('reuse-card-order');
+    for (let attempt = 0; attempt < 2; attempt++) {
+      const payment = await post(services, {
+        action: 'pay',
+        id: 'reuse-card-order',
+        accepted: true,
+        payment: 'card',
+      });
+      assert.equal(payment.status, 200, await payment.text());
+    }
+    const charges = requests.filter((request) => request.path === '/v1/charges');
+    assert.equal(charges.length, 1);
+    assert.equal(charges[0].key, charges[0].body.reference);
+    assert.equal(charges[0].body.amount, '16.00');
+    assert.equal(charges[0].body.customer, 'cust_saved_card');
+    const state = () =>
+      db
+        .prepare("SELECT state FROM service_orders WHERE id='reuse-card-order'")
+        .first<string>('state');
+    assert.equal(await state(), 'checkout');
+
+    paymentSearchReady = false;
+    await db
+      .prepare("UPDATE service_orders SET expires=? WHERE id='reuse-card-order'")
+      .bind(Date.now() - 1000)
+      .run();
+    const recheck = await post(services, {
+      action: 'pay',
+      id: 'reuse-card-order',
+      accepted: true,
+      payment: 'card',
+    });
+    assert.equal(recheck.status, 200, await recheck.text());
+    assert.equal(await state(), 'checkout');
+    assert.equal(
+      requests.filter((request) => request.path === '/v1/charges').length,
+      1,
+    );
+
+    const event = JSON.stringify({
+      id: 'evt_fixture_card_paid',
+      type: 'collection.succeeded',
+      created_at: new Date().toISOString(),
+      data: {
+        charge_id: 'ch_saved_card',
+        status: 'SUCCEEDED',
+        amount: '24000.00',
+        currency: 'NGN',
+      },
+    });
+    const timestamp = Math.floor(Date.now() / 1000);
+    const signature = createHmac('sha256', secret)
+      .update(timestamp + '.' + event)
+      .digest('hex');
+    const settled = await runtime.dispatchFetch(origin + '/api/webhooks/bachs', {
+      method: 'POST',
+      headers: { 'X-Bachs-Signature-V2': 't=' + timestamp + ',v1=' + signature },
+      body: event,
+    });
+    assert.equal(settled.status, 200);
+    for (let index = 0; index < 50 && (await state()) === 'checkout'; index++)
+      await new Promise((resolve) => setTimeout(resolve, 10));
+    assert.match((await state()) ?? '', /^(paid|staff_queue)$/);
+  } finally {
     await runtime.dispose();
   }
 });

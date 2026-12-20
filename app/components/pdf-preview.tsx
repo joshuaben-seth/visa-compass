@@ -24,7 +24,11 @@ export function PdfPreview({ url }: { url: string }) {
     document.current = null;
     let destroy: (() => Promise<void>) | undefined;
     const load = async () => {
-      const response = await fetch(url, { signal: controller.signal });
+      const response = await fetch(url, {
+        signal: controller.signal,
+        cache: 'no-store',
+        redirect: 'error',
+      });
       if (!response.ok) throw new Error('This document could not be opened.');
       const pdf = await import('pdfjs-dist');
       if (controller.signal.aborted) return;
@@ -32,6 +36,7 @@ export function PdfPreview({ url }: { url: string }) {
       const loading = pdf.getDocument({
         data: await response.arrayBuffer(),
         useWasm: false,
+        maxImageSize: 16_000_000,
       });
       destroy = () => loading.destroy();
       loading.onPassword = (accept: (password: string) => void) => {
@@ -69,6 +74,13 @@ export function PdfPreview({ url }: { url: string }) {
       const sheet = await pdf.getPage(page);
       if (cancelled) return;
       const unit = sheet.getViewport({ scale: 1 });
+      if (
+        !Number.isFinite(unit.width) ||
+        !Number.isFinite(unit.height) ||
+        unit.width <= 0 ||
+        unit.height <= 0
+      )
+        throw new Error('Invalid PDF page dimensions.');
       const viewport = sheet.getViewport({
         scale: Math.min(2000 / unit.width, 2800 / unit.height),
       });

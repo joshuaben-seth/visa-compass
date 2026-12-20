@@ -4,23 +4,20 @@ import type { Env } from '@workers/env.ts';
 import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
 import { test } from 'node:test';
-import { prepareLocal, startLocal } from './runtime.ts';
+import { prepareTestCatalogue, startLocal } from './runtime.ts';
 
 test('provider imports extract supported documents and preserve them in saved applications', async () => {
   const runtime = startLocal();
   const originalFetch = globalThis.fetch;
   try {
-    const db = await prepareLocal(runtime);
+    const db = await prepareTestCatalogue(runtime);
     const origin = (await runtime.ready).origin;
     const model = 'fixture/checklist-model';
     const official = 'https://authority.example/visitor-visa';
     const guidance = official + '/documents';
-    const env = {
-      DB: db,
-      DOCUMENTS: await runtime.getR2Bucket('DOCUMENTS'),
-      OPENROUTER_API_KEY: 'fixture',
-      SHERPA_API_KEY: 'fixture',
-    } as Env;
+    const env = await runtime.getBindings<Env>();
+    env.OPENROUTER_API_KEY = 'fixture';
+    env.SHERPA_API_KEY = 'fixture';
     let description = 'A copy of your passport is required.';
     let modelCalls = 0;
     let modelFails = false;

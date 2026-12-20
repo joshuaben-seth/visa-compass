@@ -3,17 +3,17 @@ import { PendingForm as Form } from '@/components/ui.tsx';
 import { CountryPicker, countryName } from '@/components/countries.ts';
 import { Icon } from '@/components/icon.tsx';
 import { CountryPrint } from '@/components/pathway-card.tsx';
-import { Button, ErrorMessage, Field, PageHead, Panel } from '@/components/ui.tsx';
+import { Button, ErrorMessage, Field, Panel } from '@/components/ui.tsx';
 import { Upgrade } from '@/components/upgrade.tsx';
-import { formatDate } from '@/lib/format.ts';
+import { formatCurrency, formatDate } from '@/lib/format.ts';
 import { useSession } from '@/lib/session.ts';
 import { openPathwayDetails } from '@/routes/api/pathways/functions/index.ts';
 import { createApplication } from '@/routes/api/plans/functions/index.ts';
 import { apiRequest } from '@/routes/api/shared/resource.ts';
-import { SignIn } from '@/routes/sign-in/route.tsx';
+import { DocumentCheckPreview } from '@/components/document-check-preview.tsx';
 import { factGroups } from '@shared/pathway-facts.ts';
 import { hasPreparationChecklist } from '@shared/preparation.ts';
-import { useEffect } from 'react';
+
 import {
   Link,
   data,
@@ -34,10 +34,16 @@ export async function loader(args: LoaderFunctionArgs) {
     'POST',
     {},
   );
-  const result = (await response.json()) as any;
-  if (!response.ok && !result.gate)
-    throw data(result.error, { status: response.status });
-  return data(result, { headers: response.headers });
+  const result = await response.json();
+  const headers = new Headers(response.headers);
+  headers.set('Cache-Control', 'private, no-store');
+  if (response.status === 402)
+    return data({ gate: 'subscription' as const }, { status: 402, headers });
+  if (!response.ok)
+    throw data((result as unknown as { error: string }).error, {
+      status: response.status,
+    });
+  return data({ ...result, gate: null }, { headers });
 }
 
 export async function action(args: ActionFunctionArgs) {
@@ -53,29 +59,26 @@ export async function action(args: ActionFunctionArgs) {
 }
 
 export default function Pathway() {
-  const result = useLoaderData<typeof loader>() as any;
+  const result = useLoaderData<typeof loader>();
   const error = useActionData<typeof action>() as any;
   const session = useSession();
-  const { pathwayId } = useParams();
   const navigation = useNavigation();
-  useEffect(() => {
-    if (result.gate === 'signup')
-      sessionStorage.setItem('vc-return', 'pathway/' + pathwayId);
-  }, [result.gate, pathwayId]);
-  if (result.gate === 'signup')
+  const { pathwayId } = useParams();
+  if (result.gate) {
     return (
-      <>
-        <PageHead title={result.title} />
-        <SignIn title="Create a free account to read this pathway." />
-      </>
+      <Upgrade
+        error={{ error: 'You’ve reached your free pathway limit.' }}
+        intent={'pathway/' + pathwayId}
+        pathwayLimitReached
+      />
     );
-  if (result.gate === 'subscription')
-    return <Upgrade error={result} intent={'pathway/' + pathwayId} />;
+  }
   if (error?.gate === 'subscription')
-    return <Upgrade error={error} intent={'prepare/' + result.pathway.id} />;
+    return <Upgrade error={error} intent={'pathway/' + result.pathway.id} />;
   const p = result.pathway;
   const checklistAvailable = hasPreparationChecklist(p);
-  const preparationAvailable = checklistAvailable && !p.informationOnly;
+  const preparationAvailable = checklistAvailable;
+  const source = p.source || p.requirements.find((item) => item.source)?.source;
   return (
     <>
       <Link className="back" to="/explore">
@@ -90,12 +93,6 @@ export default function Pathway() {
         </div>
         <CountryPrint pathway={p} className="overview-print" />
       </header>
-      {result.remaining !== null && (
-        <p className="muted">
-          {result.remaining} {result.remaining === 1 ? 'pathway view' : 'pathway views'}{' '}
-          {session.user ? 'available in your allowance.' : 'left before signup.'}
-        </p>
-      )}
       <div className="layout">
         <div className="stack">
           <Panel className="flow">
@@ -130,16 +127,6 @@ export default function Pathway() {
                 <li key={item.id}>
                   <strong>{item.label}</strong>
                   <p className="muted">{item.detail}</p>
-                  {item.source && (
-                    <a
-                      className="source"
-                      href={item.source}
-                      target="_blank"
-                      rel="noreferrer"
-                    >
-                      Official guidance
-                    </a>
-                  )}
                 </li>
               ))}
             </ul>
@@ -152,7 +139,7 @@ export default function Pathway() {
             {preparationAvailable ? (
               <>
                 <p className="muted">
-                  Save these steps, add documents, and get updates for this pathway.
+                  Save your checklist, add documents and track your progress.
                 </p>
                 {session.user ? (
                   <Form method="post" className="flow">
@@ -165,10 +152,7 @@ export default function Pathway() {
                         />
                       </Field>
                     )}
-                    <Button
-                      type="submit"
-                      disabled={navigation.state !== 'idle' || p.informationOnly}
-                    >
+                    <Button type="submit" disabled={navigation.state !== 'idle'}>
                       Prepare application
                     </Button>
                   </Form>
@@ -186,12 +170,16 @@ export default function Pathway() {
               </>
             ) : (
               <p className="muted">
-                {checklistAvailable
-                  ? 'Preparation is unavailable while this pathway has no current source.'
-                  : 'Preparation will be available when a checklist has been added and reviewed.'}
+                Preparation will be available when a checklist has been added.
               </p>
             )}
           </Panel>
+          {preparationAvailable && result.review && (
+            <Panel className="flow">
+              <DocumentCheckPreview price={result.review} />
+              <p>Start your application to select files for a check.</p>
+            </Panel>
+          )}
           <Panel className="flow">
             <h2>Pathway conditions</h2>
             {factGroups.map(([group, fields]) => {
@@ -208,10 +196,11 @@ export default function Pathway() {
                           <dt>{label}</dt>
                           <dd>
                             {type === 'money'
-                              ? (p.facts[key.replace('_amount', '_currency')] || '') +
-                                ' '
-                              : ''}
-                            {p.facts[key]}
+                              ? formatCurrency(
+                                  p.facts[key]!,
+                                  p.facts[key.replace('_amount', '_currency')],
+                                )
+                              : p.facts[key]}
                           </dd>
                         </div>
                       ))}
@@ -224,8 +213,9 @@ export default function Pathway() {
               <h3>Estimated costs</h3>
               {p.facts?.fee_amount != null ? (
                 <p>
-                  Known application fee {p.facts.fee_currency || ''}{' '}
-                  {p.facts.fee_amount}. Additional charges depend on your circumstances.
+                  Known application fee{' '}
+                  {formatCurrency(p.facts.fee_amount, p.facts.fee_currency)}. Additional
+                  charges depend on your circumstances.
                 </p>
               ) : (
                 <p>
@@ -242,8 +232,8 @@ export default function Pathway() {
             </section>
             {p.fees && <p>{p.fees}</p>}
             <p>{p.timing || 'Processing time is unconfirmed.'}</p>
-            {p.source && (
-              <a className="source" href={p.source} target="_blank" rel="noreferrer">
+            {source && (
+              <a className="source" href={source} target="_blank" rel="noreferrer">
                 Read official guidance
               </a>
             )}

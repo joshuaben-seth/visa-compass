@@ -2,13 +2,13 @@ import { generateDirectoryOverviews } from '@/routes/api/pathways/helpers/direct
 import type { Env } from '@workers/env.ts';
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { startLocal, prepareLocal } from './runtime.ts';
+import { startLocal, prepareTestCatalogue } from './runtime.ts';
 
 test('AI overviews are persisted once, refreshed after edits and retried after failures', async () => {
   const runtime = startLocal();
   const original = globalThis.fetch;
   try {
-    const db = await prepareLocal(runtime);
+    const db = await prepareTestCatalogue(runtime);
     const env = { DB: db, OPENROUTER_API_KEY: 'fixture' } as Env;
     let calls = 0;
     let fails = false;

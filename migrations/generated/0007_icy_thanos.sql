@@ -1,0 +1,1 @@
+ALTER TABLE `visa_offers` ADD `recheck_price` text;

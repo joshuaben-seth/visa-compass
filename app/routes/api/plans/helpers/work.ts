@@ -1,6 +1,6 @@
 import { billingMode } from '@/routes/api/billing/helpers/access.ts';
 import { decimal, minor } from '@/routes/api/billing/helpers/money.ts';
-import { Opaige, reviewResult } from '@/routes/api/providers/helpers/opaige.ts';
+import { Opaige } from '@/routes/api/providers/helpers/opaige.ts';
 import { HttpError, json, readBytes } from '@/routes/api/shared/http.ts';
 import { atomicBatch } from '@db/batch.ts';
 import { database } from '@db/client.ts';
@@ -201,7 +201,7 @@ export async function processOne(env: Env, o: ServiceOrder) {
     ]);
     return;
   }
-  if (o.service === 'staff') {
+  if (o.service === 'staff' || o.service === 'review') {
     await database(env.DB).batch([
       database(env.DB)
         .insert(schema.documentReviews)
@@ -224,40 +224,6 @@ export async function processOne(env: Env, o: ServiceOrder) {
         })
         .where(eq(schema.serviceOrders.id, o.id)),
     ]);
-    return;
-  }
-  if (o.service === 'review') {
-    const data = o.remote_id
-      ? await api.request('/file-review/' + encodeURIComponent(o.remote_id))
-      : await api.review(o, selected);
-    if (data.id && ['queued', 'processing', 'pending'].includes(data.status ?? '')) {
-      await database(env.DB)
-        .update(schema.serviceOrders)
-        .set({
-          remoteId: data.id,
-          state: 'paid',
-          leaseUntil: 0,
-          nextCheck: Date.now() + 300000,
-        })
-        .where(eq(schema.serviceOrders.id, o.id))
-        .run();
-      return;
-    }
-    const report = reviewResult(
-      data,
-      requireValue(selected.pages, 'Missing review pages.'),
-    );
-    await database(env.DB)
-      .update(schema.serviceOrders)
-      .set({
-        state: 'complete',
-        remoteId: data.id,
-        result: JSON.stringify(report),
-        leaseUntil: 0,
-      })
-      .where(eq(schema.serviceOrders.id, o.id))
-      .run();
-    await env.DOCUMENTS.delete('review-orders/' + o.id);
     return;
   }
   const extras = await adjustments(env, o);
@@ -490,6 +456,7 @@ export async function serviceWork(env: Env) {
       expires: schema.serviceOrders.expires,
       created: schema.serviceOrders.created,
       state: schema.serviceOrders.state,
+      payment_route: schema.serviceOrders.paymentRoute,
       checkout_id: schema.serviceOrders.checkoutId,
       checkout_url: schema.serviceOrders.checkoutUrl,
       charge_id: schema.serviceOrders.chargeId,

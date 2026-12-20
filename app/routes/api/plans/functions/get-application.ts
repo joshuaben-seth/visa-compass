@@ -1,3 +1,4 @@
+import { allowances } from '@/routes/api/billing/helpers/allowances.ts';
 import { billingMode, editableCondition } from '@/routes/api/billing/helpers/access.ts';
 import {
   documentQueries,
@@ -68,7 +69,7 @@ export const getApplication = endpoint(
       id,
       note: plan.note,
       editable: Boolean(plan.editable),
-      canChoose: !user.free_application,
+      canChoose: !user.free_application && (await allowances(env)).preparationLimit > 0,
       pathway: {
         id: pathwayId,
         title,

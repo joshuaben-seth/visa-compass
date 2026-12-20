@@ -13,18 +13,45 @@ export function BackofficeNavigation({ pathname }: { pathname: string }) {
       bar.scrollLeft = active.offsetLeft - bar.clientWidth / 2 + active.offsetWidth / 2;
   }, [pathname]);
   if (/\/(new|edit)$/.test(pathname) || session.user?.role !== 'admin') return null;
+  const requestsKey = canOpenPage(session.user, 'validation')
+    ? 'validation'
+    : 'support';
+  const links = staffPages.filter(([key]) => canOpenPage(session.user, key));
   return (
     <nav ref={tabs} className="admin-tabs" aria-label="Backoffice sections">
-      {staffPages
-        .filter(([key]) => canOpenPage(session.user, key))
-        .map(([key, label]) => (
-          <NavLink key={key} to={'/admin/' + key}>
-            {label}
+      {links.map(([key, label]) => {
+        if (key === 'support' || key === 'validation')
+          return key === requestsKey ? (
+            <NavLink key={key} to="/admin/requests">
+              Requests
+            </NavLink>
+          ) : null;
+        if (key === 'billing')
+          return (
+            <NavLink key={key} to="/admin/pricing">
+              Pricing
+            </NavLink>
+          );
+        return (
+          <NavLink
+            key={key}
+            to={'/admin/' + key}
+            aria-current={
+              (key === 'pathways' && pathname === '/admin/countries') ||
+              (key === 'providers' && pathname.startsWith('/admin/catalogue-runs'))
+                ? 'page'
+                : undefined
+            }
+          >
+            {key === 'providers' ? 'Visa providers' : label}
           </NavLink>
-        ))}
-      {canOpenPage(session.user, 'providers') && (
-        <NavLink to="/admin/catalogue-runs">Catalogue runs</NavLink>
-      )}
+        );
+      })}
+      {!canOpenPage(session.user, 'billing') &&
+        (canOpenPage(session.user, 'filing-pricing') ||
+          canOpenPage(session.user, 'review-pricing')) && (
+          <NavLink to="/admin/pricing">Pricing</NavLink>
+        )}
     </nav>
   );
 }

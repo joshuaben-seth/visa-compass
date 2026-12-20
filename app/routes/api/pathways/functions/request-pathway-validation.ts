@@ -1,8 +1,8 @@
 import { json } from '@/routes/api/shared/http.ts';
 import { endpoint, HttpError, payload, rate } from '@/routes/api/shared/index.ts';
 import { database } from '@db/client.ts';
-import { pathways, validationRequests } from '@db/schema.ts';
-import { and, eq } from 'drizzle-orm';
+import { visiblePathways, validationRequests } from '@db/schema.ts';
+import { eq } from 'drizzle-orm';
 import { z } from 'zod';
 export const requestPathwayValidation = endpoint(
   { member: true },
@@ -10,11 +10,9 @@ export const requestPathwayValidation = endpoint(
     const id = params.pathwayId ?? '';
     const db = database(env.DB);
     const exists = await db
-      .select({ id: pathways.id })
-      .from(pathways)
-      .where(
-        and(eq(pathways.id, id), eq(pathways.published, 1), eq(pathways.archived, 0)),
-      )
+      .select({ id: visiblePathways.id })
+      .from(visiblePathways)
+      .where(eq(visiblePathways.id, id))
       .get();
     if (!exists) throw new HttpError(404, 'Pathway not found.');
     const input = await payload(

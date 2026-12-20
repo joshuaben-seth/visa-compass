@@ -3,7 +3,7 @@ import { CountryPicker } from '@/components/countries.ts';
 import { Icon } from '@/components/icon.tsx';
 import { DestinationResults } from './components/destination-results.tsx';
 import { getQuizPreferences } from '@/routes/api/quiz/functions/index.ts';
-import { Button, Empty, Field, Input, Modal, Select } from '@/components/ui.tsx';
+import { Button, Empty, Field, Modal, SearchInput, Select } from '@/components/ui.tsx';
 import { listPathways } from '@/routes/api/pathways/functions/index.ts';
 import { resource } from '@/routes/api/shared/resource.ts';
 import { Quiz } from '@/routes/quiz/route.tsx';
@@ -39,6 +39,7 @@ export default function Directory() {
   const [params, setParams] = useSearchParams();
   const [searchOpen, setSearchOpen] = useState(Boolean(params.get('q')));
   const [filtersOpen, setFiltersOpen] = useState(false);
+  if (!pathways.length) return <Empty>No destinations are available right now.</Empty>;
   if (welcome) return <Quiz pathways={pathways} />;
   const countries = params.getAll('country');
   const purpose = params.get('purpose') || '';
@@ -60,7 +61,9 @@ export default function Directory() {
     (p) =>
       (!countries.length || countries.includes(p.country_code)) &&
       (!purpose || p.category === purpose) &&
-      (!passport || p.passport_countries?.includes(passport)) &&
+      (!passport ||
+        !p.passport_countries?.length ||
+        p.passport_countries.includes(passport)) &&
       (!query ||
         [p.title, p.country, p.summary]
           .join(' ')
@@ -142,19 +145,18 @@ export default function Directory() {
           </div>
         </header>
         <div id="directory-search" hidden={!searchOpen}>
-          <label className="search">
+          <div className="search">
             <Icon name="search" />
-            <Input
-              type="search"
+            <SearchInput
               aria-label="Search pathways"
               placeholder="Search by pathway or country"
               value={query}
-              onChange={(e) => change('q', e.target.value)}
+              onChange={(value) => change('q', value)}
             />
-          </label>
+          </div>
         </div>
+        <div className="directory-filter-slot">{filters}</div>
       </div>
-      <div className="directory-filter-slot">{filters}</div>
       <div className="filter-status">
         <p className="count" aria-live="polite">
           {filtered.length} {filtered.length === 1 ? 'pathway' : 'pathways'}

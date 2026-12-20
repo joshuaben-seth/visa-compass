@@ -7,20 +7,21 @@ import { type Member } from '@shared/types.ts';
 import { type Env } from '@workers/env.ts';
 import {
   and,
-  asc,
   count,
+  countDistinct,
   eq,
   exists,
   gt,
+  inArray,
   lt,
-  lte,
   notExists,
   or,
   sql,
 } from 'drizzle-orm';
+import { alias } from 'drizzle-orm/sqlite-core';
+import { hasPaidAccess } from '@db/conditions.ts';
+import { preparationLimit } from './allowances.ts';
 export const visiblePathwaysP = schema.visiblePathways;
-
-export const day = 86_400_000;
 
 export const billingMode = (env: Pick<Env, 'BACHS_MODE'>) =>
   env.BACHS_MODE === 'live' ? 'live' : 'sandbox';
@@ -67,7 +68,7 @@ export async function openPathway(
   env: Env,
   user: Member | null,
   id: string,
-  guest?: { id: string },
+  access?: { subject: string; visitor: string },
 ) {
   const row = await database(env.DB)
     .select({
@@ -109,84 +110,85 @@ export async function openPathway(
     )
     .get();
   if (!row) throw new HttpError(404, 'This pathway is unavailable.');
+  if (access) await recordPathwayView(env, user, id, access);
   const pathway = await enrichPathway(env, unpack(row));
-  async function opened(remaining: number | null) {
-    if (user)
-      await database(env.DB)
-        .insert(schema.memberPathwayHistory)
-        .values({ userId: user.id, pathwayId: id, lastViewed: Date.now() })
-        .onConflictDoUpdate({
-          target: [
-            schema.memberPathwayHistory.userId,
-            schema.memberPathwayHistory.pathwayId,
-          ],
-          set: {
-            lastViewed: sql`max(${schema.memberPathwayHistory.lastViewed},excluded.last_viewed)`,
-          },
+
+  if (user)
+    await database(env.DB)
+      .insert(schema.memberPathwayHistory)
+      .values({ userId: user.id, pathwayId: id, lastViewed: Date.now() })
+      .onConflictDoUpdate({
+        target: [
+          schema.memberPathwayHistory.userId,
+          schema.memberPathwayHistory.pathwayId,
+        ],
+        set: {
+          lastViewed: sql`max(${schema.memberPathwayHistory.lastViewed},excluded.last_viewed)`,
+        },
+      })
+      .run();
+  return { pathway };
+}
+
+async function recordPathwayView(
+  env: Env,
+  user: Member | null,
+  id: string,
+  { subject, visitor }: { subject: string; visitor: string },
+) {
+  const db = database(env.DB);
+  const views = schema.pathwayViews;
+  const viewers = [
+    ...new Set([subject, visitor, ...(user ? ['member:' + user.id] : [])]),
+  ];
+  const totals = db
+    .select({ total: countDistinct(views.pathwayId) })
+    .from(views)
+    .where(inArray(views.viewer, viewers));
+  const previous = db
+    .select({ id: views.pathwayId })
+    .from(views)
+    .where(and(inArray(views.viewer, viewers), eq(views.pathwayId, id)));
+  const limit = db
+    .select({ limit: schema.accessSettings.pathwayLimit })
+    .from(schema.accessSettings)
+    .where(eq(schema.accessSettings.id, 1));
+  const claim = await db
+    .insert(views)
+    .select(
+      db
+        .select({
+          viewer: sql<string>`${subject}`.as('viewer'),
+          pathwayId: sql<string>`${id}`.as('pathwayId'),
+          opened: sql<number>`${Date.now()}`.as('opened'),
         })
-        .run();
-    return { pathway, remaining };
-  }
-  if (await subscribed(env, user)) return opened(null);
-  if (!user && !guest) throw new HttpError(401, 'Visitor identity is required.');
-  const viewer = user ? 'member:' + user.id : 'guest:' + guest!.id;
-  const limit = user ? 3 : 2;
-  const now = Date.now();
-  const db = env.DB;
-  const [, , views] = await database(db).batch([
-    database(db)
-      .delete(schema.pathwayViews)
-      .where(
-        and(
-          eq(schema.pathwayViews.viewer, viewer),
-          lte(schema.pathwayViews.opened, user ? now - day : 0),
-        ),
-      ),
-    database(db)
-      .insert(schema.pathwayViews)
-      .select(
-        database(db)
-          .select({
-            viewer: sql<string>`${viewer}`.as('viewer'),
-            pathwayId: sql<string>`${id}`.as('pathwayId'),
-            opened: sql<number>`${now}`.as('opened'),
-          })
-          .from(schema.pathways)
-          .where(
-            and(
-              eq(schema.pathways.id, id),
-              lt(
-                sql<number>`${database(db).select({ count: count() }).from(schema.pathwayViews).where(eq(schema.pathwayViews.viewer, viewer))}`,
-                limit,
-              ),
+        .from(visiblePathwaysP)
+        .where(
+          and(
+            eq(visiblePathwaysP.id, id),
+            or(
+              exists(previous),
+              sql`(${limit}) is null`,
+              lt(sql<number>`(${totals})`, sql<number>`(${limit})`),
+              user ? hasPaidAccess(db, user.id, billingMode(env)) : undefined,
             ),
           ),
-      )
-      .onConflictDoNothing(),
-    database(db)
-      .select({
-        pathway_id: schema.pathwayViews.pathwayId,
-        opened: schema.pathwayViews.opened,
-      })
-      .from(schema.pathwayViews)
-      .where(eq(schema.pathwayViews.viewer, viewer))
-      .orderBy(asc(schema.pathwayViews.opened)),
-  ]);
-  if (!views.some((item) => item.pathway_id === id)) {
-    const error = new HttpError(
-      user ? 402 : 401,
-      user
-        ? 'Your three free pathway views are in use.'
-        : 'Create a free account to read this pathway.',
+        ),
+    )
+    .onConflictDoUpdate({
+      target: [views.viewer, views.pathwayId],
+      set: { opened: sql`${views.opened}` },
+    })
+    .returning({ id: views.pathwayId })
+    .get();
+  if (!claim)
+    throw Object.assign(
+      new HttpError(
+        402,
+        'You’ve reached your free pathway limit. Subscribe to open more pathways.',
+      ),
+      { details: { gate: 'subscription' } },
     );
-    error.details = {
-      gate: user ? 'subscription' : 'signup',
-      title: row.title,
-      nextView: user ? views[0].opened + day : null,
-    };
-    throw error;
-  }
-  return opened(limit - views.length);
 }
 
 export function editableCondition(
@@ -194,33 +196,37 @@ export function editableCondition(
   userId: string,
   planId: string,
   mode: string,
-  now = Date.now(),
 ) {
-  return (
-    or(
-      exists(
-        db
-          .select({ id: schema.billingOrders.id })
-          .from(schema.billingOrders)
-          .where(
-            and(
-              eq(schema.billingOrders.userId, userId),
-              eq(schema.billingOrders.mode, mode),
-              gt(schema.billingOrders.paidUntil, now),
-            ),
-          ),
+  const candidate = alias(schema.plans, 'editable_candidate');
+  const limit = preparationLimit(db);
+  const target = alias(schema.plans, 'editable_target');
+  const ahead = db
+    .select({ total: count() })
+    .from(candidate)
+    .innerJoin(target, eq(target.id, planId))
+    .where(
+      and(
+        eq(candidate.userId, userId),
+        sql`${candidate.id} != ${target.id}`,
+        or(
+          eq(candidate.id, schema.users.freeApplication),
+          sql`(${candidate.createdAt}, ${candidate.id}) < (${target.createdAt}, ${target.id})`,
+        ),
       ),
-      eq(schema.users.freeApplication, planId),
-      notExists(
-        db
-          .select({ id: schema.plans.id })
-          .from(schema.plans)
-          .where(eq(schema.plans.userId, userId))
-          .limit(1)
-          .offset(1),
-      ),
-    ) ?? sql`false`
-  );
+    );
+  const multiple = db
+    .select({ id: candidate.id })
+    .from(candidate)
+    .where(eq(candidate.userId, userId))
+    .limit(1)
+    .offset(1);
+  return sql<boolean>`(
+    ${hasPaidAccess(db, userId, mode)} or
+    (${limit} > 0 and (
+      ${schema.users.freeApplication} = ${planId} or
+      ((${ahead}) < ${limit} and (${limit} > 1 or ${notExists(multiple)}))
+    ))
+  )`;
 }
 
 export async function editableApplication(env: Env, user: Member, id: string) {
@@ -235,5 +241,5 @@ export async function editableApplication(env: Env, user: Member, id: string) {
 
 export async function requireEditable(env: Env, user: Member, id: string) {
   if (!(await editableApplication(env, user, id)))
-    throw new HttpError(409, 'Choose your editable application in Applications.');
+    throw new HttpError(409, 'This preparation is read-only with your current access.');
 }

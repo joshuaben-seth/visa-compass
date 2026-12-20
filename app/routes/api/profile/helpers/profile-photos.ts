@@ -135,6 +135,7 @@ export async function memberPhoto(env: Env, user: { id: string }) {
     headers: {
       'Content-Type': object.httpMetadata?.contentType ?? 'image/jpeg',
       'Cache-Control': 'private, no-store',
+      'Cross-Origin-Resource-Policy': 'same-origin',
     },
   });
 }

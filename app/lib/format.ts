@@ -22,11 +22,22 @@ export function formatSize(bytes: number): string {
     : (bytes / (1024 * 1024)).toFixed(1) + ' MB';
 }
 
-export function formatCurrency(amount: string | number, currency: string): string {
-  return new Intl.NumberFormat('en-NG', {
-    style: 'currency',
-    currency,
-    currencyDisplay: 'symbol',
+export function formatCurrency(
+  amount: string | number,
+  currency?: string | number | null,
+): string {
+  const supportedCurrency = typeof currency === 'string' && /^[A-Z]{3}$/.test(currency);
+  const formatter = new Intl.NumberFormat('en-NG', {
+    ...(supportedCurrency
+      ? { style: 'currency', currency, currencyDisplay: 'narrowSymbol' }
+      : {}),
     useGrouping: true,
-  }).format(Number(amount));
+  });
+  const value = Number(amount);
+  if (currency === 'ALL')
+    return formatter
+      .formatToParts(value)
+      .map((part) => (part.type === 'currency' ? 'L' : part.value))
+      .join('');
+  return formatter.format(value);
 }

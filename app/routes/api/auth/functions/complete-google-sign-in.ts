@@ -70,6 +70,18 @@ export const completeGoogleSignIn = endpoint(
         throw new HttpError(400, 'Google could not verify this account.');
       }
       const email = profile.email.toLowerCase();
+      // Google's historical verification does not prove current ownership of an external mailbox.
+      if (
+        !email.endsWith('@gmail.com') &&
+        !(typeof profile.hd === 'string' && profile.hd)
+      )
+        return new Response(null, {
+          status: 303,
+          headers: {
+            Location: '/sign-in?auth=email-required',
+            'Set-Cookie': cookie(url, flowName(url), '', 0),
+          },
+        });
       const fullName =
         (typeof profile.name === 'string' && profile.name.trim()) ||
         [profile.given_name, profile.family_name]
@@ -93,14 +105,7 @@ export const completeGoogleSignIn = endpoint(
       } catch {
         console.warn('Google photo import deferred');
       }
-      const authoritativeEmail = email.endsWith('@gmail.com') || Boolean(profile.hd);
-      return startSession(
-        env,
-        url,
-        id,
-        redirect('/resume'),
-        authoritativeEmail ? email : null,
-      );
+      return startSession(env, url, id, redirect('/resume'), email);
     } catch (error) {
       if (!(error instanceof HttpError)) console.error('Google callback failed');
       const response = redirect('/sign-in?auth=google-failed');

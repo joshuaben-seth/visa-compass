@@ -1,5 +1,14 @@
+import {
+  billingCustomer,
+  createBillingCustomer,
+} from '@/routes/api/billing/helpers/customers.ts';
+import { chargeSavedCard } from '@/routes/api/plans/helpers/saved-card-payment.ts';
 import { billingMode } from '@/routes/api/billing/helpers/access.ts';
-import { provider as bachs, hostedUrl } from '@/routes/api/billing/helpers/client.ts';
+import {
+  BachsRequestError,
+  provider as bachs,
+  hostedUrl,
+} from '@/routes/api/billing/helpers/client.ts';
 import { minor } from '@/routes/api/billing/helpers/money.ts';
 import { ownerPlan } from '@/routes/api/plans/helpers/applications.ts';
 import {
@@ -8,7 +17,7 @@ import {
   selectionFor,
 } from '@/routes/api/plans/helpers/orders.ts';
 import { servicePayload } from '@/routes/api/plans/helpers/payloads.ts';
-import { Opaige, reviewPDF } from '@/routes/api/providers/helpers/opaige.ts';
+import { Opaige } from '@/routes/api/providers/helpers/opaige.ts';
 import {
   availableQuote,
   checkoutReady,
@@ -19,10 +28,10 @@ import { database } from '@db/client.ts';
 import * as schema from '@db/schema.ts';
 import type { DocumentSummary } from '@shared/domain.ts';
 import type { ReviewPage } from '@shared/provider-types.ts';
-import { and, eq, gt, lte, sql } from 'drizzle-orm';
+import { and, eq, gt, isNull, lte, sql } from 'drizzle-orm';
 export const manageApplicationService = endpoint(
   { member: true },
-  async ({ request, env, params, user }) => {
+  async ({ request, env, params, user, url }) => {
     const planId = identifier(params.planId);
 
     const plan = await ownerPlan(env, user, planId);
@@ -40,13 +49,13 @@ export const manageApplicationService = endpoint(
             eq(schema.serviceOrders.planId, planId),
             eq(schema.serviceOrders.userId, user.id),
             eq(schema.serviceOrders.mode, mode),
-            sql`${schema.serviceOrders.state} IN ('quoted','checkout')`,
+            sql`${schema.serviceOrders.state} IN ('quoted','checkout') AND coalesce(${schema.serviceOrders.paymentRoute}, '') != 'card'`,
           ),
         )
         .run();
       return json({ saved: true });
     }
-    if (!checkoutReady(env))
+    if (!checkoutReady(env, 'staff'))
       throw new HttpError(503, 'Paid services are awaiting checkout configuration.');
     if (v.action === 'quote') {
       if (typeof v.offer !== 'string') throw new HttpError(400, 'Choose a service.');
@@ -67,7 +76,10 @@ export const manageApplicationService = endpoint(
           .get())
       )
         throw new HttpError(409, 'This application already has a completed filing.');
-      if (q.service !== 'staff' && !env.OPAIGE_API_KEY)
+      if (
+        !checkoutReady(env, q.service) ||
+        (q.service !== 'staff' && !env.OPAIGE_API_KEY)
+      )
         throw new HttpError(503, 'The provider is awaiting configuration.');
       if (
         q.service === 'staff' &&
@@ -95,83 +107,73 @@ export const manageApplicationService = endpoint(
           : await selectionFor(env, user, plan, q.service, v);
       const id = crypto.randomUUID();
       if (q.service === 'filing') await new Opaige(env).wallet(q.route, q);
-      if (q.service === 'review') {
-        const pdf = await reviewPDF(env, user.id, selection.files);
-        selection.pages = pdf.pages;
-        await env.DOCUMENTS.put('review-orders/' + id, pdf.data);
-      }
-      try {
-        const expiry =
-          v.offer === 'staff'
-            ? null
-            : await database(env.DB)
-                .select({ expires: schema.visaOffers.expires })
-                .from(schema.visaOffers)
-                .where(eq(schema.visaOffers.id, v.offer))
-                .get();
-        const onlySource =
-          q.service === 'staff'
-            ? null
-            : await database(env.DB)
-                .select({
-                  deadline: sql<string>`max(${currentVisaSourcesS.expires})`.as(
-                    'deadline',
-                  ),
-                })
-                .from(pathwaysP)
-                .innerJoin(
-                  currentVisaSourcesS,
-                  eq(currentVisaSourcesS.pathwayId, pathwaysP.id),
-                )
-                .where(
-                  and(
-                    eq(pathwaysP.id, plan.pathwayId),
-                    eq(pathwaysP.imported, 1),
-                    eq(currentVisaSourcesS.enabled, 1),
-                  ),
-                )
-                .get();
-        const deadline = Math.min(
-          now + 30 * 60000,
-          expiry ? Date.parse(expiry.expires) : Infinity,
-          onlySource?.deadline ? Date.parse(onlySource.deadline) : Infinity,
-        );
-        const results = await database(env.DB).batch([
-          database(env.DB)
-            .update(schema.serviceOrders)
-            .set({ state: 'expired' })
-            .where(
-              and(
-                eq(schema.serviceOrders.planId, planId),
-                lte(schema.serviceOrders.expires, now),
-                sql`${schema.serviceOrders.state} IN ('quoted','checkout')`,
-              ),
+      const expiry =
+        v.offer === 'staff'
+          ? null
+          : await database(env.DB)
+              .select({ expires: schema.visaOffers.expires })
+              .from(schema.visaOffers)
+              .where(eq(schema.visaOffers.id, v.offer))
+              .get();
+      const onlySource =
+        q.service === 'staff'
+          ? null
+          : await database(env.DB)
+              .select({
+                deadline: sql<string>`max(${currentVisaSourcesS.expires})`.as(
+                  'deadline',
+                ),
+              })
+              .from(pathwaysP)
+              .innerJoin(
+                currentVisaSourcesS,
+                eq(currentVisaSourcesS.pathwayId, pathwaysP.id),
+              )
+              .where(
+                and(
+                  eq(pathwaysP.id, plan.pathwayId),
+                  eq(pathwaysP.imported, 1),
+                  eq(currentVisaSourcesS.enabled, 1),
+                ),
+              )
+              .get();
+      const deadline = Math.min(
+        now + 30 * 60000,
+        expiry ? Date.parse(expiry.expires) : Infinity,
+        onlySource?.deadline ? Date.parse(onlySource.deadline) : Infinity,
+      );
+      const results = await database(env.DB).batch([
+        database(env.DB)
+          .update(schema.serviceOrders)
+          .set({ state: 'expired' })
+          .where(
+            and(
+              eq(schema.serviceOrders.planId, planId),
+              lte(schema.serviceOrders.expires, now),
+              sql`${schema.serviceOrders.state} IN ('quoted','checkout') AND coalesce(${schema.serviceOrders.paymentRoute}, '') != 'card'`,
             ),
-          database(env.DB)
-            .insert(schema.serviceOrders)
-            .values({
-              id: id,
-              planId: planId,
-              userId: user.id,
-              mode: mode,
-              service: q.service,
-              offerId: v.offer,
-              quote: JSON.stringify(q),
-              selection: JSON.stringify(selection),
-              expires: deadline,
-              created: now,
-            })
-            .onConflictDoNothing(),
-        ]);
-        if (!results[1].meta.changes)
-          throw new HttpError(
-            409,
-            'An order for this service is already open. Check it in this application.',
-          );
-      } catch (e) {
-        if (q.service === 'review') await env.DOCUMENTS.delete('review-orders/' + id);
-        throw e;
-      }
+          ),
+        database(env.DB)
+          .insert(schema.serviceOrders)
+          .values({
+            id: id,
+            planId: planId,
+            userId: user.id,
+            mode: mode,
+            service: q.service,
+            offerId: v.offer,
+            quote: JSON.stringify(q),
+            selection: JSON.stringify(selection),
+            expires: deadline,
+            created: now,
+          })
+          .onConflictDoNothing(),
+      ]);
+      if (!results[1].meta.changes)
+        throw new HttpError(
+          409,
+          'An order for this service is already open. Check it in this application.',
+        );
       return json({ id }, 201);
     }
     if (v.action !== 'pay' || v.accepted !== true)
@@ -179,31 +181,13 @@ export const manageApplicationService = endpoint(
     const order = await database(env.DB)
       .select({
         id: schema.serviceOrders.id,
-        plan_id: schema.serviceOrders.planId,
-        user_id: schema.serviceOrders.userId,
-        mode: schema.serviceOrders.mode,
         service: schema.serviceOrders.service,
-        offer_id: schema.serviceOrders.offerId,
+        offerId: schema.serviceOrders.offerId,
         quote: schema.serviceOrders.quote,
-        selection: schema.serviceOrders.selection,
         expires: schema.serviceOrders.expires,
-        created: schema.serviceOrders.created,
         state: schema.serviceOrders.state,
-        checkout_id: schema.serviceOrders.checkoutId,
-        checkout_url: schema.serviceOrders.checkoutUrl,
-        charge_id: schema.serviceOrders.chargeId,
-        remote_id: schema.serviceOrders.remoteId,
-        action_url: schema.serviceOrders.actionUrl,
-        result: schema.serviceOrders.result,
-        lease_until: schema.serviceOrders.leaseUntil,
-        next_check: schema.serviceOrders.nextCheck,
-        reason: schema.serviceOrders.reason,
-        invalidated: schema.serviceOrders.invalidated,
-        intake_started: schema.serviceOrders.intakeStarted,
-        adjustment: schema.serviceOrders.adjustment,
-        submitted_at: schema.serviceOrders.submittedAt,
-        attempts: schema.serviceOrders.attempts,
-        pdf_removed: schema.serviceOrders.pdfRemoved,
+        paymentRoute: schema.serviceOrders.paymentRoute,
+        checkoutUrl: schema.serviceOrders.checkoutUrl,
       })
       .from(schema.serviceOrders)
       .where(
@@ -215,12 +199,27 @@ export const manageApplicationService = endpoint(
         ),
       )
       .get();
+    if (order?.paymentRoute === 'card' && order.state === 'checkout') {
+      if (v.payment !== 'card')
+        throw new HttpError(409, 'A saved-card payment is already in progress.');
+      const customer = await billingCustomer(env, user);
+      if (!customer) throw new HttpError(409, 'Check your payment details in Account.');
+      await chargeSavedCard(env, order.id, customer, JSON.parse(order.quote), {
+        retry: true,
+        expired: order.expires <= now,
+      });
+      return json({ pending: true });
+    }
     if (!order || !['quoted', 'checkout'].includes(order.state) || order.expires <= now)
       throw new HttpError(
         409,
         'This quote has changed or expired. Request a fresh price.',
       );
-    const q = await availableQuote(env, planId, order.offer_id);
+    if (!checkoutReady(env, order.service))
+      throw new HttpError(503, 'Filing checkout is unavailable.');
+    if (order.service === 'staff' && order.state === 'checkout' && order.checkoutUrl)
+      return json({ url: order.checkoutUrl });
+    const q = await availableQuote(env, planId, order.offerId);
     if (JSON.stringify(q) !== order.quote) {
       await database(env.DB)
         .update(schema.serviceOrders)
@@ -228,7 +227,7 @@ export const manageApplicationService = endpoint(
         .where(
           and(
             eq(schema.serviceOrders.id, order.id),
-            sql`${schema.serviceOrders.state} IN ('quoted','checkout')`,
+            sql`${schema.serviceOrders.state} IN ('quoted','checkout') AND coalesce(${schema.serviceOrders.paymentRoute}, '') != 'card'`,
           ),
         )
         .run();
@@ -238,21 +237,83 @@ export const manageApplicationService = endpoint(
       );
     }
     if (q.service === 'filing') await new Opaige(env).wallet(q.route, q);
-    if (order.checkout_url) return json({ url: order.checkout_url });
-    const origin = env.APP_ORIGIN || new URL(request.url).origin;
+    if (order.checkoutUrl) return json({ url: order.checkoutUrl });
+    const route = order.paymentRoute || v.payment;
+    if (route !== v.payment && (v.payment === 'card' || route === 'hosted-save'))
+      throw new HttpError(
+        409,
+        'Continue with the payment method already chosen for this quote.',
+      );
+    const save = route === 'hosted-save';
+    if (save && !['USD', 'NGN'].includes(q.currency))
+      throw new HttpError(400, 'Use standard checkout for this currency.');
+    let customer = await billingCustomer(env, user);
+    if (save && !customer) customer = await createBillingCustomer(env, user);
+    if (route === 'card' && !customer)
+      throw new HttpError(409, 'Pay through checkout to save a card first.');
+    const claim = await database(env.DB)
+      .update(schema.serviceOrders)
+      .set({
+        paymentRoute: route,
+        ...(route === 'card' && {
+          state: 'checkout',
+          reason: 'Awaiting Bachs payment confirmation.',
+        }),
+      })
+      .where(
+        and(
+          eq(schema.serviceOrders.id, order.id),
+          eq(schema.serviceOrders.state, order.state),
+          gt(schema.serviceOrders.expires, Date.now()),
+          order.paymentRoute
+            ? eq(schema.serviceOrders.paymentRoute, order.paymentRoute)
+            : isNull(schema.serviceOrders.paymentRoute),
+        ),
+      )
+      .run();
+    if (!claim.meta.changes)
+      throw new HttpError(409, 'A payment is already in progress. Refresh this quote.');
+    if (route === 'card' && customer) {
+      await chargeSavedCard(env, order.id, customer, q);
+      return json({ pending: true });
+    }
+    const origin = env.APP_ORIGIN || url.origin;
     const back = origin + '/plan/' + planId;
     const remote = await bachs(env, '/checkout-sessions', {
-      key: 'vc-service-' + order.id,
+      key: (save ? 'vc-service-save-' : 'vc-service-') + order.id,
       data: {
         pricing: { amount: q.total, currency: q.currency },
         billing_currency: q.currency,
-        customer: { email: user.email, name: user.name },
+        customer: customer
+          ? { customer_id: customer }
+          : { email: user.email, name: user.name },
+        ...(save && { save_payment_method: true }),
         metadata: { vc_service_order: order.id },
         reference: order.id,
         success_url: back,
         cancel_url: back,
         expires_in_minutes: Math.max(1, Math.floor((order.expires - now) / 60000)),
       },
+    }).catch(async (error: unknown) => {
+      if (
+        !(error instanceof BachsRequestError) ||
+        error.code !== 'CHECKOUT_CANNOT_SAVE_PAYMENT_METHOD'
+      )
+        throw error;
+      await database(env.DB)
+        .update(schema.serviceOrders)
+        .set({ paymentRoute: 'hosted' })
+        .where(
+          and(
+            eq(schema.serviceOrders.id, order.id),
+            eq(schema.serviceOrders.paymentRoute, 'hosted-save'),
+          ),
+        )
+        .run();
+      throw new HttpError(
+        409,
+        'Bachs could not save a card for this payment. Clear the save card option and continue to checkout.',
+      );
     });
     const href = hostedUrl(remote.checkout_url);
     if (!remote.checkout_id)

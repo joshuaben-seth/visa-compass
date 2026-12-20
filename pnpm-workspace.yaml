@@ -3,3 +3,9 @@ onlyBuiltDependencies:
   - workerd
 ignoredBuiltDependencies:
   - sharp
+overrides:
+  '@esbuild-kit/core-utils>esbuild': 0.28.2
+  '@libsql/isomorphic-ws>ws': 8.23.1
+  'miniflare@4.20260310.0>sharp': 0.35.5
+  'miniflare@4.20260310.0>undici': 7.30.2
+  'miniflare@4.20260310.0>ws': 8.23.1

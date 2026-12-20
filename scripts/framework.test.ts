@@ -8,6 +8,7 @@ test('framework pages render directly, retain session identity and return real H
   try {
     const db = await prepareLocal(runtime);
     const origin = (await runtime.ready).origin;
+    await db.prepare("INSERT INTO enabled_countries(code) VALUES ('CA')").run();
     const home = await runtime.dispatchFetch(origin + '/');
     assert.equal(home.status, 200);
     const html = await home.text();
@@ -17,6 +18,7 @@ test('framework pages render directly, retain session identity and return real H
     assert.match(home.headers.get('Content-Security-Policy') ?? '', /'nonce-[^']+'/);
     for (const [path, title] of [
       ['/sign-in', 'Sign in'],
+      ['/sign-in?auth=email-required', 'Use an email code to verify this address'],
       ['/plans', 'Applications'],
       ['/profile', 'Sign in to see your profile'],
       ['/admin/users', 'Backoffice sign-in'],
@@ -39,7 +41,7 @@ test('framework pages render directly, retain session identity and return real H
         .prepare('SELECT count(*) FROM pathway_views WHERE viewer=?')
         .bind('guest:' + visitor)
         .first<number>('count(*)'),
-      1,
+      0,
     );
     const policyAction = await runtime.dispatchFetch(
       origin + '/api/policies/accept.data',
@@ -127,6 +129,53 @@ test('member and staff screens render with their route data and framework fetche
       body: JSON.stringify({ accepted: { cookies: '1', terms: '1' } }),
     });
     assert.equal(policy.status, 200);
+    const crossOriginSettings = await runtime.dispatchFetch(
+      origin + '/api/admin/billing/review-settings.data',
+      {
+        method: 'PUT',
+        headers: { ...headers, Origin: 'https://another.example' },
+        body: JSON.stringify({ fee: '19.00', currency: 'USD' }),
+      },
+    );
+    assert.equal(crossOriginSettings.status, 400);
+    const crossOriginDirectSettings = await runtime.dispatchFetch(
+      origin + '/api/admin/billing/review-settings',
+      {
+        method: 'PUT',
+        headers: { ...headers, Origin: 'https://another.example' },
+        body: JSON.stringify({ fee: '19.00', currency: 'USD' }),
+      },
+    );
+    assert.equal(crossOriginDirectSettings.status, 403);
+    const saveCountries = (codes: string[], suffix = '') =>
+      runtime.dispatchFetch(origin + '/api/admin/countries' + suffix, {
+        method: 'PUT',
+        headers,
+        body: JSON.stringify({ codes }),
+      });
+    const publicList = async (path: string) =>
+      (await runtime.dispatchFetch(origin + '/api/' + path)).json();
+    const empty = await runtime.dispatchFetch(origin + '/');
+    assert.match(await empty.text(), /No destinations are available/);
+    assert.deepEqual(await publicList('countries'), []);
+    assert.deepEqual(await publicList('pathways'), []);
+    assert.equal((await saveCountries(['CA', 'FR'], '.data')).status, 200);
+    assert.deepEqual(await publicList('countries'), [
+      { code: 'CA', name: 'Canada' },
+      { code: 'FR', name: 'France' },
+    ]);
+    assert.equal((await saveCountries(['ZZ'])).status, 400);
+    const cards = await publicList('pathways');
+    assert.ok(Array.isArray(cards) && cards.length > 0);
+    assert.ok(cards.every((card) => card.country_code === 'CA'));
+    assert.equal((await saveCountries([])).status, 200);
+    assert.deepEqual(await publicList('pathways'), []);
+    const hidden = await runtime.dispatchFetch(
+      origin + '/api/pathways/canada-study/open',
+      { method: 'POST', headers },
+    );
+    assert.equal(hidden.status, 404);
+    assert.equal((await saveCountries(['CA'])).status, 200);
     const created = await runtime.dispatchFetch(origin + '/api/plans', {
       method: 'POST',
       headers,
@@ -141,6 +190,34 @@ test('member and staff screens render with their route data and framework fetche
         typeof createdBody.id === 'string',
     );
     const { id } = createdBody;
+    const passportForm = new FormData();
+    passportForm.set('country', 'CA');
+    passportForm.set(
+      'passport-file',
+      new File(['%PDF-1.7 fixture'], 'passport.pdf', { type: 'application/pdf' }),
+    );
+    const uploadPassport = async (form: FormData, cookie?: string) => {
+      const url = origin + '/profile.data';
+      const request = new Request(url, { method: 'POST', body: form });
+      return runtime.dispatchFetch(url, {
+        method: 'POST',
+        headers: {
+          Origin: origin,
+          'Content-Type': request.headers.get('Content-Type') ?? '',
+          ...(cookie && { Cookie: cookie }),
+        },
+        body: await request.arrayBuffer(),
+      });
+    };
+    assert.equal((await uploadPassport(passportForm)).status, 401);
+    const oversized = new FormData();
+    oversized.set('country', 'CA');
+    oversized.set(
+      'passport-file',
+      new File([new Uint8Array(10_020_000)], 'large.pdf', { type: 'application/pdf' }),
+    );
+    assert.equal((await uploadPassport(oversized, headers.Cookie)).status, 413);
+    assert.equal((await uploadPassport(passportForm, headers.Cookie)).status, 201);
     for (const path of [
       '/quiz',
       '/plans',
@@ -155,6 +232,7 @@ test('member and staff screens render with their route data and framework fetche
       '/terms',
       '/privacy',
       '/cookies',
+      '/admin/countries',
       '/admin/pathways',
       '/admin/pathways/new',
       '/admin/pathways/canada-study/edit',
@@ -181,6 +259,34 @@ test('member and staff screens render with their route data and framework fetche
       );
       assert.match(html, /id="page"/, path);
     }
+    for (const [order, mode, state, total] of [
+      ['first', 'sandbox', 'complete', '20000.00'],
+      ['repeat', 'sandbox', 'complete', '8000.00'],
+      ['other-mode', 'live', 'complete', '20000.00'],
+      ['returned', 'sandbox', 'refunded', '20000.00'],
+    ]) {
+      await db
+        .prepare(
+          "INSERT INTO service_orders(id,user_id,plan_id,mode,service,selection,quote,created,expires,state,charge_id) VALUES(?,'route-render-check',?,?,'staff','{}',?,0,0,?,?)",
+        )
+        .bind(
+          order,
+          id,
+          mode,
+          JSON.stringify({ currency: 'NGN', total, repeat: order === 'repeat' }),
+          state,
+          order,
+        )
+        .run();
+    }
+    const sales = await runtime.dispatchFetch(
+      origin + '/api/admin/billing/review-sales',
+      { headers },
+    );
+    assert.deepEqual(await sales.json(), {
+      mode: 'sandbox',
+      sales: [{ currency: 'NGN', checks: 2, buyers: 1, repeats: 1, gross: 28000 }],
+    });
     const note = await runtime.dispatchFetch(
       origin + '/api/plans/' + id + '/notes.data',
       {
@@ -202,6 +308,73 @@ test('member and staff screens render with their route data and framework fetche
       { headers },
     );
     assert.equal(models.status, 200);
+  } finally {
+    await runtime.dispose();
+  }
+});
+
+test('directory passport filters keep unscoped pathways and respect explicit passport lists', async () => {
+  const runtime = startLocal();
+  try {
+    const db = await prepareLocal(runtime);
+    const origin = (await runtime.ready).origin;
+    await db.prepare("INSERT INTO enabled_countries(code) VALUES ('CA')").run();
+    for (const [id, passport] of [
+      ['passport-nigeria', 'NG'],
+      ['passport-us', 'US'],
+    ]) {
+      await db
+        .prepare(
+          `INSERT INTO pathways(id,country,country_code,title,category,summary,eligibility,requirements,source,fees,timing,reviewed_on,published,passport_countries)
+          SELECT ?,country,country_code,?,category,summary,eligibility,requirements,source,fees,timing,reviewed_on,1,?
+          FROM pathways WHERE id='canada-study'`,
+        )
+        .bind(id, id, JSON.stringify([passport]))
+        .run();
+    }
+    const load = async (search: string) => {
+      const page = await runtime.dispatchFetch(origin + '/' + search, {
+        headers: { Cookie: 'vc-welcome-quiz=1' },
+      });
+      assert.equal(page.status, 200);
+      return page.text();
+    };
+    const unfiltered = await load('');
+    assert.match(unfiltered, /href="\/pathway\/canada-study"/);
+    assert.match(unfiltered, /href="\/pathway\/passport-us"/);
+
+    const nigeria = await load('?passport=NG');
+    assert.match(nigeria, /href="\/pathway\/canada-study"/);
+    assert.match(nigeria, /href="\/pathway\/passport-nigeria"/);
+    assert.doesNotMatch(nigeria, /href="\/pathway\/passport-us"/);
+
+    const ghana = await load('?passport=GH');
+    assert.match(ghana, /href="\/pathway\/canada-study"/);
+    assert.doesNotMatch(ghana, /No pathways match these filters/);
+    assert.doesNotMatch(ghana, /href="\/pathway\/passport-(nigeria|us)"/);
+
+    const us = await load('?passport=US&country=CA&purpose=Study');
+    assert.match(us, /href="\/pathway\/canada-study"/);
+    assert.match(us, /href="\/pathway\/passport-us"/);
+    assert.doesNotMatch(us, /href="\/pathway\/passport-nigeria"/);
+  } finally {
+    await runtime.dispose();
+  }
+});
+
+test('pathway fees display the Albanian lek symbol and grouped amount', async () => {
+  const runtime = startLocal();
+  try {
+    const db = await prepareLocal(runtime);
+    const origin = (await runtime.ready).origin;
+    await db.prepare("INSERT INTO enabled_countries(code) VALUES ('CA')").run();
+    await db
+      .prepare("UPDATE pathways SET facts=? WHERE id='canada-study'")
+      .bind(JSON.stringify({ fee_currency: 'ALL', fee_amount: 4500 }))
+      .run();
+    const response = await runtime.dispatchFetch(origin + '/pathway/canada-study');
+    assert.equal(response.status, 200);
+    assert.match(await response.text(), /Base application fee<\/dt><dd>L\s4,500<\/dd>/);
   } finally {
     await runtime.dispose();
   }

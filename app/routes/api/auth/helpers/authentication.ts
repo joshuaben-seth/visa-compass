@@ -3,7 +3,7 @@ import { HttpError } from '@/routes/api/shared/http.ts';
 import { database } from '@db/client.ts';
 import * as schema from '@db/schema.ts';
 import { type Env } from '@workers/env.ts';
-import { and, eq, gt, ne, or, sql } from 'drizzle-orm';
+import { and, eq, gt, isNotNull, isNull, ne, or, sql } from 'drizzle-orm';
 import { alias } from 'drizzle-orm/sqlite-core';
 import { createRemoteJWKSet } from 'jose';
 export const passkeyAccountsA = alias(schema.passkeyAccounts, 'a');
@@ -163,6 +163,8 @@ export async function getUser(
       and(
         eq(schema.sessions.digest, await digest(value)),
         gt(schema.sessions.expiresAt, Date.now()),
+        // Older Google sessions without mailbox verification must sign in again.
+        or(isNull(schema.users.googleSub), isNotNull(schema.sessions.verifiedEmail)),
       ),
     )
     .get();
@@ -210,39 +212,38 @@ export async function verifiedAccount(
   const known =
     sub &&
     (await database(env.DB)
-      .select({ id: schema.users.id, google_sub: schema.users.googleSub })
+      .select({
+        id: schema.users.id,
+        email: schema.users.email,
+      })
       .from(schema.users)
-      .where(sub ? eq(schema.users.googleSub, sub) : undefined)
+      .where(eq(schema.users.googleSub, sub))
       .get());
-  let user = known;
-  if (!user) {
-    const id = crypto.randomUUID();
-    await database(env.DB).batch([
-      database(env.DB)
-        .insert(schema.users)
-        .values({ id: id, email: email, name: name, googleSub: sub })
-        .onConflictDoNothing(),
-      milestone(env, 'Account Created', id, id),
-    ]);
-    user = await database(env.DB)
-      .select({ id: schema.users.id, google_sub: schema.users.googleSub })
-      .from(schema.users)
-      .where(
-        and(ne(schema.users.email, ''), sql`lower(${schema.users.email})=${email}`),
-      )
-      .get();
-    if (!user || (sub && user.google_sub && user.google_sub !== sub))
-      throw new HttpError(409, 'Verify this email using an email code.');
-    if (sub && !user.google_sub) {
-      const link = await database(env.DB)
-        .update(schema.users)
-        .set({ googleSub: sub })
-        .where(
-          and(eq(schema.users.id, user.id), sql`${schema.users.googleSub} IS NULL`),
-        )
-        .run();
-      if (!link.meta.changes) throw new HttpError(409, 'Please sign in again.');
-    }
+  if (known && known.email.toLowerCase() !== email)
+    throw new HttpError(409, 'Verify your VisaCompass email using an email code.');
+  if (known) return known.id;
+  const id = crypto.randomUUID();
+  await database(env.DB).batch([
+    database(env.DB)
+      .insert(schema.users)
+      .values({ id: id, email: email, name: name, googleSub: sub })
+      .onConflictDoNothing(),
+    milestone(env, 'Account Created', id, id),
+  ]);
+  const user = await database(env.DB)
+    .select({ id: schema.users.id, google_sub: schema.users.googleSub })
+    .from(schema.users)
+    .where(and(ne(schema.users.email, ''), sql`lower(${schema.users.email})=${email}`))
+    .get();
+  if (!user || (sub && user.google_sub && user.google_sub !== sub))
+    throw new HttpError(409, 'Verify this email using an email code.');
+  if (sub && !user.google_sub) {
+    const link = await database(env.DB)
+      .update(schema.users)
+      .set({ googleSub: sub })
+      .where(and(eq(schema.users.id, user.id), sql`${schema.users.googleSub} IS NULL`))
+      .run();
+    if (!link.meta.changes) throw new HttpError(409, 'Please sign in again.');
   }
   return user.id;
 }

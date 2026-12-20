@@ -11,6 +11,10 @@ import {
   unique,
 } from 'drizzle-orm/sqlite-core';
 
+export const enabledCountries = sqliteTable('enabled_countries', {
+  code: text('code').primaryKey(),
+});
+
 export const pathways = sqliteTable(
   'pathways',
   {

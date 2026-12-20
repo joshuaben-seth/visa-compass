@@ -114,8 +114,8 @@ function PolicyNotice({ session }: { session: Session }) {
           </strong>
           <p>
             {policy === 'cookies'
-              ? 'We use cookies to keep you signed in and remember your free pathway views.'
-              : 'Our terms cover pathway guidance, saved documents and subscriptions.'}
+              ? 'We use cookies to keep you signed in and remember your preferences.'
+              : 'Our terms cover pathway guidance, saved documents, paid checks and subscriptions.'}
           </p>
           <div className="row">
             <Button type="submit">

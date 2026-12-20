@@ -161,9 +161,14 @@ export default function Pathways() {
     <Panel className="flow">
       <div className="row between">
         <h3>Pathway directory</h3>
-        <Link className="button" to="/admin/pathways/new">
-          New pathway
-        </Link>
+        <div className="row">
+          <Link className="button button-outline" to="/admin/countries">
+            Countries
+          </Link>
+          <Link className="button" to="/admin/pathways/new">
+            New pathway
+          </Link>
+        </div>
       </div>
       <nav className="admin-tabs" aria-label="Pathway publication status">
         {statuses.map((status) => (

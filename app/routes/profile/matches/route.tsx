@@ -1,3 +1,4 @@
+import { formatCurrency } from '@/lib/format.ts';
 import { LoadingRegion } from '@/components/loading-region.tsx';
 import { CountryPicker } from '@/components/countries.ts';
 import { SidePanel } from '@/components/side-panel.tsx';
@@ -144,7 +145,7 @@ export function MatchesPanel({
                           <br />
                           Known fees for your party ·{' '}
                           {Object.entries(match.estimate?.totals || {})
-                            .map(([currency, total]) => currency + ' ' + total)
+                            .map(([currency, total]) => formatCurrency(total, currency))
                             .join(', ')}
                         </>
                       )}

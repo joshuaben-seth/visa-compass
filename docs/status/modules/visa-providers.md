@@ -17,7 +17,7 @@ Use each company's sandbox credentials on a separate database from production. S
 | Opaige | Set `OPAIGE_API_KEY` and `OPAIGE_WEBHOOK_SECRET`. Register `/api/webhooks/opaige`. Confirm approved review routes, intake scopes, government fee wallet, and retention of results with the company account. Enter the contracted service cost, reference and expiry for each enabled offer. For filing, choose the provider's route code and record the official fee and currency. [Opaige API](https://opaige.com/developers) |
 | Bachs | Use the existing mode, matching API key and webhook secret. Subscribe `/api/webhooks/bachs` to `collection.succeeded`, `checkout.expired`, `refund.paid` and `refund.failed` alongside the existing subscription events. Verify the currency and merchant fee settings so the amount charged matches the applicant's quote. [Bachs Checkout](https://docs.bachs.io/guides/checkout/checkout-sessions) · [Collection events](https://docs.bachs.io/guides/webhooks/events/collection-succeeded) |
 
-**Production checkout gate.** Keep `BACHS_SERVICE_CHECKOUT_VERIFIED=false` until the merchant can demonstrate that an already opened hosted link cannot initiate payment at an outdated price after a supplier fee changes. The application rejects reopening a superseded quote and refunds a payment settled against it. Bachs documents session expiry. Its public reference does not establish merchant-side revocation of an issued link. A configuration flag records successful verification. It does not revoke hosted links. Leave live one-time sales off if the merchant cannot provide this guarantee.
+**Production filing checkout gate.** Keep `BACHS_SERVICE_CHECKOUT_VERIFIED=false` until the merchant can demonstrate that an already opened hosted link cannot initiate payment at an outdated price after a supplier fee changes. The application rejects reopening a superseded quote and refunds a payment settled against it. Bachs documents session expiry. Its public reference does not establish merchant-side revocation of an issued link. A configuration flag records successful verification. It does not revoke hosted links. Leave live government filing sales off if the merchant cannot provide this guarantee.
 
 ## Daily operations
 
@@ -45,7 +45,7 @@ Preparation requires a substantive checklist. GOV.UK guidance links, Sherpa's ge
 
 Eligibility uses the data actually available for a route. The evaluator supports explicit comparisons, source dates, exceptions and unknown facts. Profile changes never trigger a supplier eligibility request. Fees with a supported party basis are calculated locally. A missing mandatory charge appears as unconfirmed. Proof of funds stays outside the payable estimate.
 
-Opaige reviews use the applicant's selected PDF, JPEG and PNG files. VisaCompass assembles a private PDF, maps evidence to the original filenames and page numbers, and deletes the assembled copy after a completed review. Expired or cancelled review copies are eligible for cleanup after seven days. Excerpted review results are private and are cleared when the application is deleted. The provider's own retention period is a separate contract term.
+Opaige reviews use the applicant's selected PDF, JPEG and PNG files with separate permission. VisaCompass assembles and sends the PDF without saving a second copy to the vault. Staff can map review evidence to the original filenames and page numbers. The applicant can delete the original files from Documents. Review feedback and provider reports are separate records, and Opaige's retention terms apply to the copy it receives and the result it produces.
 
 For filings, the applicant completes the hosted intake and required declaration. VisaCompass checks route-specific wallet support, currency, funds and the official fee before charging. The provider's conversion hold is recorded separately. If a supported government fee increases, VisaCompass requests a new acceptance for the difference. An excess official fee creates a Bachs refund. A missing currency breakdown or receipt goes to reconciliation. Routes requiring direct government payment continue to show their official guidance and do not qualify for this paid filing flow. If the intake response is lost, staff can recover the existing intake by its matching provider reference. After an ambiguous final submission the worker checks the existing government case.
 
@@ -83,3 +83,13 @@ Validation: live GOV.UK work feed and the full Nomad Terminal JSON were parsed l
 
 ## Publication policy
 Imported pathways publish with available supplier information when the workflow runs. Missing core or optional details remain explicitly unconfirmed and staff can act on manual help requests from pathway detail pages. Official-source checks enrich published information independently. Backoffice Pathways supports publishing pending drafts matching the current filters in batches of up to 500. Archived pathways require restoration. Explore uses country headings and route lists without country illustrations.
+
+## Free discovery and optional document checks
+
+Visitors and members can read every published pathway. One saved application is free. Monthly subscriptions cover additional applications. A subscription does not pay for a document check.
+
+Set the currency, price and optional repeat price in **Application support > Staff review price**. Clear both prices to stop accepting new reviews. An issued checkout keeps its price until expiration. A confirmed Bachs payment queues the selected files for human review. No provider key or route offer is required. The supplier checkout gate still applies to government filing.
+
+Staff can send selected files to Opaige only when the customer opted in and Opaige is configured and enabled. Each manual request creates a private job. Use **Refresh result** to retrieve pending results. Only the feedback written by staff is published to the checklist and review history. Applications submitted for review cannot be deleted.
+
+**Billing** reports completed paid staff reviews by currency and billing mode. It excludes subscriptions, filings and incomplete orders.

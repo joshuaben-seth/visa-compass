@@ -1,3 +1,5 @@
+import { formatCurrency } from '@/lib/format.ts';
+import { DocumentCheckPreview } from '@/components/document-check-preview.tsx';
 import { Skeleton } from '@/components/skeleton.tsx';
 import { useRegionPending } from '@/components/loading-region.tsx';
 import { FormProgress } from '@/components/ui.tsx';
@@ -15,8 +17,8 @@ import {
 } from '@/components/ui.tsx';
 import type { serviceList } from '@/routes/api/plans/helpers/orders.ts';
 import type { DocumentSummary } from '@shared/domain.ts';
-import { useEffect } from 'react';
-import { useFetcher } from 'react-router';
+import { useEffect, useState } from 'react';
+import { useFetcher, useRevalidator } from 'react-router';
 
 const names: Record<string, string> = {
   staff: 'Staff document review',
@@ -31,10 +33,10 @@ export function CheckoutButton({
   label,
 }: {
   action: string;
-  payload: Record<string, any>;
+  payload: Record<string, string | number | boolean | null>;
   label: string;
 }) {
-  const fetcher = useFetcher<any>();
+  const fetcher = useFetcher<{ url?: string; error?: string; pending?: boolean }>();
   useEffect(() => {
     if (fetcher.data?.url) location.assign(fetcher.data.url);
   }, [fetcher.data]);
@@ -74,113 +76,154 @@ export function ServicePanel({
   const preparingQuote = useRegionPending({
     sources: [{ path: action, operation: 'quote' }],
   });
+  const [providerConsent, setProviderConsent] = useState(false);
+  const revalidator = useRevalidator();
+  const confirmingCard = services?.orders.some(
+    (order) => order.paymentRoute === 'card' && order.state === 'checkout',
+  );
+  useEffect(() => {
+    if (!confirmingCard || revalidator.state !== 'idle') return;
+    const check = window.setTimeout(() => void revalidator.revalidate(), 4_000);
+    return () => window.clearTimeout(check);
+  }, [confirmingCard, revalidator.state]);
   if (!services) return null;
+  const openReview = services.orders.some(
+    (order) =>
+      order.service === 'staff' &&
+      ['quoted', 'checkout', 'paid', 'staff_queue', 'attention'].includes(order.state),
+  );
+  const options = services.options.filter(
+    (option) => option.service !== 'staff' || !openReview,
+  );
+  const review = options.find((option) => option.service === 'staff');
+  if (!options.length && !services.orders.length) return null;
   return (
     <Panel className="flow">
-      <h3>Application services</h3>
-      {!services.options.length && !services.orders.length && (
-        <p>No paid services are currently available for this application.</p>
+      {review ? <DocumentCheckPreview price={review} /> : <h3>Application services</h3>}
+      {review && !documents.length && (
+        <p>Add files to your checklist to request a check.</p>
       )}
-      {services.options.map((option) => (
+      {options.map((option) => (
         <SidePanel
           key={option.id}
-          title={names[option.service] + ' · ' + option.currency + ' ' + option.total}
+          title={
+            option.service === 'staff'
+              ? 'Choose documents to check'
+              : names[option.service] +
+                ' · ' +
+                formatCurrency(option.total, option.currency)
+          }
         >
-          {option.service === 'review' && (
+          {option.service === 'staff' && (
             <p>
-              Opaige checks the selected files for unreadable pages, conflicting names
-              and dates, and missing evidence. This is a document check and does not
-              determine whether you qualify or will receive a visa.
+              After payment, our team will review your selected files. You can keep
+              using your application, but you won’t be able to delete it once submitted
+              for review.
             </p>
           )}
-          <JsonForm
-            action={action}
-            transform={(fields) => ({
-              action: 'quote',
-              offer: option.id,
-              files: fields.getAll('files'),
-              consent: fields.get('consent') === 'on',
-              ...Object.fromEntries(
-                [
-                  'purpose',
-                  'from',
-                  'name',
-                  'nationality',
-                  'depart',
-                  'returnDate',
-                ].flatMap((key) => {
-                  const value = fields.get(key);
-                  return typeof value === 'string' && value ? [[key, value]] : [];
-                }),
-              ),
-            })}
-          >
-            {option.service !== 'filing' && (
-              <Field label="Documents to share">
-                {[...new Map(documents.map((d) => [d.id, d])).values()].map(
-                  (doc: any) => (
+          {option.service !== 'filing' && !documents.length ? (
+            <p>Add files to your application checklist first.</p>
+          ) : (
+            <JsonForm
+              action={action}
+              transform={(fields) => ({
+                action: 'quote',
+                offer: option.id,
+                files: fields.getAll('files'),
+                consent: fields.get('consent') === 'on',
+                providerConsent: fields.get('providerConsent') === 'on',
+                ...Object.fromEntries(
+                  [
+                    'purpose',
+                    'from',
+                    'name',
+                    'nationality',
+                    'depart',
+                    'returnDate',
+                  ].flatMap((key) => {
+                    const value = fields.get(key);
+                    return typeof value === 'string' && value ? [[key, value]] : [];
+                  }),
+                ),
+              })}
+            >
+              {option.service !== 'filing' && (
+                <Field label="Documents to share">
+                  {[...new Map(documents.map((d) => [d.id, d])).values()].map((doc) => (
                     <Checkbox
                       key={doc.id}
                       name="files"
                       value={doc.id}
                       label={doc.name}
                     />
-                  ),
-                )}
-              </Field>
-            )}
-            {option.service !== 'staff' && (
-              <Field label="Travel purpose">
-                <Select
-                  name="purpose"
-                  options={[
-                    'tourism',
-                    'business',
-                    'family',
-                    ...(option.service === 'review'
-                      ? ['study', 'transit']
-                      : ['friends']),
-                  ].map((v) => [v, v])}
+                  ))}
+                </Field>
+              )}
+              {option.service === 'staff' && services.providerAvailable && (
+                <Checkbox
+                  name="providerConsent"
+                  checked={providerConsent}
+                  onChange={(event) => setProviderConsent(event.target.checked)}
+                  label="Optional. Allow our reviewer to share these files and trip details with Opaige for additional checks. Opaige retains its report."
                 />
-              </Field>
-            )}
-            {option.service === 'review' && (
-              <>
-                <Field label="Applying from">
-                  <CountryPicker name="from" />
+              )}
+              {(option.service === 'filing' || providerConsent) && (
+                <Field label="Travel purpose">
+                  <Select
+                    name="purpose"
+                    options={[
+                      'tourism',
+                      'business',
+                      'family',
+                      ...(option.service === 'staff'
+                        ? ['study', 'transit']
+                        : ['friends']),
+                    ].map((v) => [v, v])}
+                  />
                 </Field>
-                <Field label="Departure (optional)">
-                  <Input name="depart" type="date" />
-                </Field>
-                <Field label="Return (optional)">
-                  <Input name="returnDate" type="date" />
-                </Field>
-                <p>Enter both dates to check document validity against your trip.</p>
-              </>
-            )}
-            {option.service === 'filing' && (
-              <>
-                <Field label="Passport name">
-                  <Input name="name" required maxLength={180} />
-                </Field>
-                <Field label="Nationality">
-                  <CountryPicker name="nationality" defaultValue={passport || ''} />
-                </Field>
-                <Field label="Departure">
-                  <Input name="depart" type="date" required />
-                </Field>
-                <Field label="Return">
-                  <Input name="returnDate" type="date" required />
-                </Field>
-              </>
-            )}
-            <Checkbox
-              name="consent"
-              required
-              label="I agree to share the selected information with the service provider for this request."
-            />
-            <Button type="submit">Review quote</Button>
-          </JsonForm>
+              )}
+              {option.service === 'staff' && providerConsent && (
+                <>
+                  <Field label="Applying from">
+                    <CountryPicker name="from" />
+                  </Field>
+                  <Field label="Departure (optional)">
+                    <Input name="depart" type="date" />
+                  </Field>
+                  <Field label="Return (optional)">
+                    <Input name="returnDate" type="date" />
+                  </Field>
+                  <p>Enter both dates to check document validity against your trip.</p>
+                </>
+              )}
+              {option.service === 'filing' && (
+                <>
+                  <Field label="Passport name">
+                    <Input name="name" required maxLength={180} />
+                  </Field>
+                  <Field label="Nationality">
+                    <CountryPicker name="nationality" defaultValue={passport || ''} />
+                  </Field>
+                  <Field label="Departure">
+                    <Input name="depart" type="date" required />
+                  </Field>
+                  <Field label="Return">
+                    <Input name="returnDate" type="date" required />
+                  </Field>
+                </>
+              )}
+              <Checkbox
+                name="consent"
+                required
+                label={
+                  option.service === 'staff'
+                    ? 'I agree to share these documents with VisaCompass staff for review.'
+                    : 'I agree to share the selected information with the filing provider.'
+                }
+              />
+              <Button type="submit">Review quote</Button>
+            </JsonForm>
+          )}
         </SidePanel>
       ))}
       {preparingQuote && (
@@ -192,61 +235,19 @@ export function ServicePanel({
           title={names[order.service] + ' · ' + order.state.replaceAll('_', ' ')}
         >
           <h3>{names[order.service]}</h3>
-          <p>{order.state.replaceAll('_', ' ')}</p>
           <p>
-            {order.price.currency} {order.price.total}, including government charges of{' '}
-            {order.price.government}.
+            {order.state === 'staff_queue'
+              ? 'Awaiting human review'
+              : order.state.replaceAll('_', ' ')}
           </p>
+          <p>
+            {formatCurrency(order.price.total, order.price.currency)}
+            {order.service === 'filing' &&
+              ' including government charges of ' +
+                formatCurrency(order.price.government, order.price.currency)}
+          </p>
+          {order.files.length > 0 && <p>Selected files: {order.files.join(', ')}</p>}
           {order.reason && <p>{order.reason}</p>}
-          {order.service === 'review' && order.result && (
-            <section className="flow" aria-label="Document check results">
-              <h4>Document check results</h4>
-              <p>
-                This checks document consistency. The issuing authority decides your
-                application.
-              </p>
-              {typeof order.result.summary === 'string' && (
-                <p>{order.result.summary}</p>
-              )}
-              {order.result.unread?.length > 0 && (
-                <>
-                  <h4>Pages to replace</h4>
-                  <ul>
-                    {order.result.unread.map((page, index) => (
-                      <li key={index}>
-                        {page.file || 'Combined file'}, page{' '}
-                        {page.localPage ?? page.page}
-                        {page.text ? ': ' + page.text : ''}
-                      </li>
-                    ))}
-                  </ul>
-                </>
-              )}
-              {order.result.findings?.map((finding, index) => (
-                <section key={index}>
-                  <h4>{finding.title}</h4>
-                  {finding.severity && <p>Priority: {finding.severity}</p>}
-                  {finding.why && <p>{finding.why}</p>}
-                  {finding.fix && <p>How to fix: {finding.fix}</p>}
-                  <ul>
-                    {finding.evidence.map((evidence, evidenceIndex) => (
-                      <li key={evidenceIndex}>
-                        {evidence.file || 'Combined file'}, page{' '}
-                        {evidence.localPage ?? evidence.page}
-                        {evidence.text ? ': ' + evidence.text : ''}
-                      </li>
-                    ))}
-                  </ul>
-                </section>
-              ))}
-              {!order.result.findings?.length && !order.result.unread?.length && (
-                <p>
-                  No consistency issues were reported in the selected files. This does
-                  not confirm eligibility or a complete application.
-                </p>
-              )}
-            </section>
-          )}
           {order.action_url && (
             <a
               className="button"
@@ -258,24 +259,84 @@ export function ServicePanel({
             </a>
           )}
           {['quoted', 'checkout'].includes(order.state) && (
-            <>
-              <CheckoutButton
-                action={action}
-                payload={{ action: 'pay', id: order.id, accepted: true }}
-                label="Accept quote and open checkout"
-              />
-              <JsonForm
-                action={action}
-                transform={() => ({ action: 'cancel', id: order.id })}
-              >
-                <Button type="submit" className="text-action">
-                  Cancel quote
-                </Button>
-              </JsonForm>
-            </>
+            <ServicePayment
+              action={action}
+              order={order}
+              hasBillingCustomer={services.hasBillingCustomer}
+            />
           )}
         </SidePanel>
       ))}
     </Panel>
+  );
+}
+
+function ServicePayment({
+  action,
+  order,
+  hasBillingCustomer,
+}: {
+  action: string;
+  order: Awaited<ReturnType<typeof serviceList>>['orders'][number];
+  hasBillingCustomer: boolean;
+}) {
+  const [save, setSave] = useState(false);
+  const checkout = { action: 'pay', id: order.id, accepted: true };
+  if (order.paymentRoute === 'card')
+    return (
+      <CheckoutButton
+        action={action}
+        payload={{ ...checkout, payment: 'card' }}
+        label="Check saved-card payment"
+      />
+    );
+  const choosing = order.state === 'quoted' && !order.paymentRoute;
+  return (
+    <div className="flow">
+      {choosing && ['USD', 'NGN'].includes(order.price.currency) && (
+        <Checkbox
+          name="savePaymentMethod"
+          checked={save}
+          onChange={(event) => setSave(event.target.checked)}
+          label="Save my card with Bachs for future purchases I approve."
+        />
+      )}
+      {choosing && hasBillingCustomer && (
+        <p className="muted">
+          Bachs may apply processing fees or convert the payment to your card’s
+          currency.
+        </p>
+      )}
+      <div className="row">
+        {choosing && hasBillingCustomer && (
+          <CheckoutButton
+            action={action}
+            payload={{ ...checkout, payment: 'card' }}
+            label={
+              'Pay ' +
+              formatCurrency(order.price.total, order.price.currency) +
+              ' with saved card'
+            }
+          />
+        )}
+        <CheckoutButton
+          action={action}
+          payload={{
+            ...checkout,
+            payment:
+              save || order.paymentRoute === 'hosted-save' ? 'hosted-save' : 'hosted',
+          }}
+          label="Accept quote and open checkout"
+        />
+        <JsonForm
+          action={action}
+          transform={() => ({ action: 'cancel', id: order.id })}
+        >
+          <Button type="submit" className="text-action">
+            Cancel quote
+          </Button>
+        </JsonForm>
+      </div>
+    </div>
   );
 }

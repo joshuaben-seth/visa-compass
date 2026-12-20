@@ -119,6 +119,7 @@ export const visaOffers = sqliteTable(
     verifiedAt: text('verified_at'),
     expires: text('expires').notNull(),
     markupMode: text('markup_mode'),
+    recheckPrice: text('recheck_price'),
     markup: text('markup'),
   },
   (table) => [
@@ -142,6 +143,7 @@ export const serviceOrders = sqliteTable(
     state: text('state')
       .notNull()
       .default(sql`('quoted')`),
+    paymentRoute: text('payment_route'),
     checkoutId: text('checkout_id'),
     checkoutUrl: text('checkout_url'),
     chargeId: text('charge_id'),

@@ -1,6 +1,17 @@
 import { HttpError } from '@/routes/api/shared/index.ts';
 import type { Env } from '@workers/env.ts';
 import { ownedDocument } from './owned-document.ts';
+const safeExtensions: Record<string, RegExp> = {
+  'application/pdf': /\.pdf$/i,
+  'image/jpeg': /\.jpe?g$/i,
+  'image/png': /\.png$/i,
+};
+const extensions: Record<string, string> = {
+  'application/pdf': '.pdf',
+  'image/jpeg': '.jpg',
+  'image/png': '.png',
+};
+
 export async function downloadDocument(
   env: Env,
   userId: string,
@@ -11,7 +22,14 @@ export async function downloadDocument(
   if (!doc || doc.status !== 'ready') throw new HttpError(404, 'Document not found.');
   const object = await env.DOCUMENTS.get(doc.userId + '/' + doc.id);
   if (!object) throw new HttpError(404, 'File not found.');
-  const filename = encodeURIComponent(doc.name).replace(
+  const cleanName = doc.name.replace(
+    /[\x00-\x1f\x7f/\\\u202a-\u202e\u2066-\u2069]/g,
+    '_',
+  );
+  const downloadName = safeExtensions[doc.mime]?.test(cleanName)
+    ? cleanName
+    : cleanName + (extensions[doc.mime] ?? '.bin');
+  const filename = encodeURIComponent(downloadName).replace(
     /['()*]/g,
     (char) => '%' + char.charCodeAt(0).toString(16).toUpperCase(),
   );
@@ -24,6 +42,8 @@ export async function downloadDocument(
       'Content-Disposition':
         (inlineImage ? 'inline' : 'attachment') + "; filename*=UTF-8''" + filename,
       'Content-Length': String(object.size),
+      'Cache-Control': 'private, no-store',
+      'Cross-Origin-Resource-Policy': 'same-origin',
     },
   });
 }

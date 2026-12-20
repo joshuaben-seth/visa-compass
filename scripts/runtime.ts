@@ -11,6 +11,18 @@ export async function prepareLocal(runtime: Miniflare) {
   return database;
 }
 
+export async function prepareTestCatalogue(runtime: Miniflare) {
+  const db = await prepareLocal(runtime);
+  const { default: countries } = await import('@shared/countries.json', {
+    with: { type: 'json' },
+  });
+  await db
+    .prepare('INSERT INTO enabled_countries(code) SELECT value FROM json_each(?)')
+    .bind(JSON.stringify(countries.map((country) => country.code)))
+    .run();
+  return db;
+}
+
 export function startLocal({
   port = 0,
   persist = false,

@@ -8,7 +8,7 @@ import { beginImports } from '@/routes/api/providers/helpers/catalogue.ts';
 import type { Env } from '@workers/env.ts';
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { prepareLocal, startLocal } from './runtime.ts';
+import { prepareTestCatalogue, startLocal } from './runtime.ts';
 
 function record(overrides: Partial<VisaRecord> = {}): VisaRecord {
   const [route] = govUkRoutes(
@@ -171,7 +171,7 @@ test('cross-provider imports share a pathway and uncertain duplicates stay hidde
   const runtime = startLocal();
   const originalFetch = globalThis.fetch;
   try {
-    const db = await prepareLocal(runtime);
+    const db = await prepareTestCatalogue(runtime);
     const env = {
       DB: db,
       DOCUMENTS: await runtime.getR2Bucket('DOCUMENTS'),

@@ -507,15 +507,15 @@ export async function enrichPathway(
       selected ??
       selectCatalogueSource(
         variants.map((variant) => ({ ...variant, active: true })),
-        {},
+        applicant,
       );
-    checklistAvailable = Boolean(selected && sourceHasChecklist(selected));
+    checklistAvailable = r
+      ? sourceHasChecklist(r)
+      : !variants.length && checklistAvailable;
     const checklistSources = variants.filter(
       (variant) => variant.active && sourceHasChecklist(variant),
     );
-    const passportSources = checklistSources.length
-      ? checklistSources
-      : variants.filter((variant) => variant.active);
+    const passportSources = checklistSources.length ? checklistSources : r ? [r] : [];
     if (r) {
       Object.assign(pathway, {
         title: r.title,
@@ -540,7 +540,9 @@ export async function enrichPathway(
   return {
     ...pathway,
     checklistAvailable,
-    informationOnly: Boolean(pathway.imported && !variants.some((v) => v.active)),
+    informationOnly: Boolean(
+      pathway.imported && !checklistAvailable && !variants.some((v) => v.active),
+    ),
     variants: variants.map(
       ({ provider, checked, expires, retail, variant, passports }) => ({
         provider,

@@ -23,6 +23,8 @@ export function describe(
   }
   if (!generic) return;
   switch (section) {
+    case 'countries':
+      return ['Update enabled countries', null];
     case 'pathways':
       return [
         {
@@ -51,8 +53,17 @@ export function describe(
     case 'providers':
       return ['Update visa provider settings', null];
     case 'billing':
-      return ['Set billing price', operation];
+      return [
+        {
+          settings: 'Update free access limits',
+          'review-settings': 'Update document review pricing',
+          filing: 'Update government filing pricing',
+        }[id] || 'Set subscription price',
+        id,
+      ];
     case 'support':
+      if (id === 'jobs') return ['Refresh private provider check', operation];
+      if (file === 'jobs') return ['Request private provider check', operation];
       return [
         {
           reviews: 'Update document review',
@@ -86,7 +97,14 @@ export async function auditAdminAction(
   run: () => Promise<Response>,
 ) {
   const entry = describe(request.method, url.pathname.split('/').slice(3));
-  if (!entry || user?.role !== 'admin' || !staffPages.some(([key]) => key === module))
+  const auditModule = ['review-pricing', 'filing-pricing'].includes(module)
+    ? 'billing'
+    : module;
+  if (
+    !entry ||
+    user?.role !== 'admin' ||
+    !staffPages.some(([key]) => key === auditModule)
+  )
     return run();
   const [action, target] = entry;
   const record = await database(env.DB)
@@ -94,7 +112,7 @@ export async function auditAdminAction(
     .values({
       actorId: user.id,
       actorEmail: user.email,
-      module: module,
+      module: auditModule,
       action: action.slice(0, 120),
       target: (target || '').slice(0, 120),
     })
