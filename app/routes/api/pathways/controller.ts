@@ -2,6 +2,7 @@ import { controller, type ControllerRoutes } from '@/routes/api/shared/index.ts'
 import type { LoaderFunctionArgs } from 'react-router';
 import {
   archivePathway,
+  archivePathways,
   createPathway,
   getAdminPathway,
   listAdminPathways,
@@ -12,6 +13,7 @@ import {
   retryPublication,
   publishPathways,
   restorePathway,
+  restorePathways,
   updatePathway,
 } from './functions/index.ts';
 const routes: ControllerRoutes = {
@@ -19,6 +21,8 @@ const routes: ControllerRoutes = {
   '/api/pathways/:pathwayId/open': { POST: openPathwayDetails },
   '/api/pathways/:pathwayId/validation-requests': { POST: requestPathwayValidation },
   '/api/admin/pathways/publish': { POST: publishPathways },
+  '/api/admin/pathways/archive': { POST: archivePathways },
+  '/api/admin/pathways/restore': { POST: restorePathways },
   '/api/admin/pathways': { GET: listAdminPathways, POST: createPathway },
   '/api/admin/pathways/:pathwayId': { GET: getAdminPathway, PUT: updatePathway },
   '/api/admin/pathways/:pathwayId/retry-publication': { POST: retryPublication },

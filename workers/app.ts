@@ -1,5 +1,4 @@
-import { generateDirectoryOverviews } from '@/routes/api/pathways/helpers/directory-overviews.ts';
-import { advancePublicationQueue } from '@/routes/api/pathways/helpers/publication-queue.ts';
+import { refreshVisaCatalogue } from '@/routes/api/providers/helpers/scheduled-catalogue.ts';
 import { cloudflareContext, nonceContext, visitorContext } from '@/lib/context.ts';
 import { deliverMilestones } from '@/routes/api/analytics/helpers/index.ts';
 import { guestIdentity } from '@/routes/api/billing/helpers/access.ts';
@@ -9,7 +8,6 @@ import { migratePathwayImages } from '@/routes/api/pathways/helpers/images.ts';
 import { sendRefunds } from '@/routes/api/plans/helpers/orders.ts';
 import { serviceWork } from '@/routes/api/plans/helpers/work.ts';
 import { maintainPhotos } from '@/routes/api/profile/helpers/profile-photos.ts';
-import { beginImports } from '@/routes/api/providers/helpers/catalogue.ts';
 import deployment from '@config';
 import { createRequestHandler, RouterContextProvider } from 'react-router';
 import { type Env } from './env.ts';
@@ -68,9 +66,7 @@ export default {
     if (event.cron === deployment.billingCron) {
       ctx.waitUntil(processEvents(env).then(() => serviceWork(env)));
       ctx.waitUntil(sendRefunds(env));
-      ctx.waitUntil(beginImports(env, undefined, true));
-      ctx.waitUntil(advancePublicationQueue(env));
-      ctx.waitUntil(generateDirectoryOverviews(env));
+      ctx.waitUntil(refreshVisaCatalogue(env));
       ctx.waitUntil(deliverMilestones(env));
     } else if (event.cron === deployment.cleanupCron) {
       ctx.waitUntil(cleanup(env));

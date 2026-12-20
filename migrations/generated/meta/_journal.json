@@ -85,6 +85,13 @@
       "when": 1797595937397,
       "tag": "0011_right_solo",
       "breakpoints": true
+    },
+    {
+      "idx": 12,
+      "version": "6",
+      "when": 1797788302989,
+      "tag": "0012_staff_pathway_visibility",
+      "breakpoints": true
     }
   ]
 }

@@ -349,8 +349,8 @@ async function advance(
           .set({
             revision: sql`${schema.pathways.revision}+1`,
             importVersion: sql`${signatures.signature}`,
-            // Recheck changed source content before exposing an automated snapshot again.
-            published: 1,
+            // Keep staff-controlled drafts and archived pathways in their current state.
+            published: sql`CASE WHEN ${schema.pathways.archived} = 0 AND (${schema.pathways.editorOverride} = 0 OR ${schema.pathways.publicationReview} IS NOT NULL) THEN 1 ELSE ${schema.pathways.published} END`,
             editorOverride: sql`CASE WHEN ${schema.pathways.publicationReview} IS NOT NULL THEN 0 ELSE ${schema.pathways.editorOverride} END`,
             publicationReview: null,
           })

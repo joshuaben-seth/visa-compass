@@ -1,3 +1,4 @@
+import { pathwayBulkLimit } from '@shared/publication.ts';
 import { purposes } from '@shared/visa-providers.ts';
 import { evidenceSchema } from '@shared/research.ts';
 import { z } from 'zod';
@@ -32,4 +33,8 @@ export const pathwayPayload = z.object({
     .object({ model: z.string(), proofs: z.record(z.string(), evidenceSchema) })
     .nullable()
     .optional(),
+});
+
+export const pathwaySelectionPayload = z.object({
+  ids: z.array(z.string().min(1).max(200)).min(1).max(pathwayBulkLimit),
 });

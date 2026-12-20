@@ -8,3 +8,5 @@ export interface PublicationReview {
   model?: string;
   failures?: number;
 }
+
+export const pathwayBulkLimit = 500;

@@ -1,13 +1,22 @@
 import { LoadingRegion } from '@/components/loading-region.tsx';
 import { CountryPicker, countryName } from '@/components/countries.ts';
 import { Icon } from '@/components/icon.tsx';
-import { Button, Field, Input, JsonForm, Panel, Select } from '@/components/ui.tsx';
+import {
+  Button,
+  Checkbox,
+  Field,
+  Input,
+  JsonForm,
+  Panel,
+  Select,
+} from '@/components/ui.tsx';
 import { useSession } from '@/lib/session.ts';
 import { listAdminPathways } from '@/routes/api/pathways/functions/index.ts';
 import { memberResource } from '@/routes/api/shared/resource.ts';
 import { factGroups } from '@shared/pathway-facts.ts';
+import { pathwayBulkLimit } from '@shared/publication.ts';
 import type { DirectoryAdminRow } from '@shared/types.ts';
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import {
   type LoaderFunctionArgs,
   Link,
@@ -37,6 +46,13 @@ const publication = (pathway: DirectoryAdminRow) =>
       ? 'Published'
       : 'Pending';
 
+type BulkResult = {
+  error?: string;
+  published?: number;
+  archived?: number;
+  restored?: number;
+};
+
 export default function Pathways() {
   const pathways = useLoaderData<typeof loader>() ?? [];
   const session = useSession();
@@ -48,6 +64,15 @@ export default function Pathways() {
   const [countries, setCountries] = useState<string[]>([]);
   const [query, setQuery] = useState('');
   const [grouping, setGrouping] = useState('country');
+  const [selected, setSelected] = useState<string[]>([]);
+  const [pendingAction, setPendingAction] = useState('publish');
+  const [savingSelection, setSavingSelection] = useState(false);
+  const [bulkMessage, setBulkMessage] = useState('');
+  const submittedCount = useRef(0);
+  useEffect(() => {
+    setSelected([]);
+    setBulkMessage('');
+  }, [active, countries, query]);
   useEffect(() => {
     try {
       const saved = localStorage.getItem('vc-pathway-group:' + session.user?.id);
@@ -68,6 +93,19 @@ export default function Pathways() {
         pathway.title.toLowerCase().includes(query.trim().toLowerCase()),
     )
     .sort((a, b) => a.title.localeCompare(b.title));
+  const selectedIds = new Set(
+    filtered
+      .filter((pathway) => selected.includes(pathway.id))
+      .map((pathway) => pathway.id),
+  );
+  const matchingIds = filtered.slice(0, pathwayBulkLimit).map((pathway) => pathway.id);
+  const allMatchingSelected = matchingIds.every((id) => selectedIds.has(id));
+  const bulkAction =
+    active === 'Pending'
+      ? pendingAction
+      : active === 'Published'
+        ? 'archive'
+        : 'restore';
   const groups = new Map<string, DirectoryAdminRow[]>();
   for (const pathway of filtered) {
     const name =
@@ -87,7 +125,22 @@ export default function Pathways() {
       {items.map((pathway) => (
         <li key={pathway.id} className="row between">
           <div>
-            <strong>{pathway.title}</strong>
+            <Checkbox
+              label={<strong>{pathway.title}</strong>}
+              checked={selectedIds.has(pathway.id)}
+              disabled={
+                savingSelection ||
+                (selectedIds.size >= pathwayBulkLimit && !selectedIds.has(pathway.id))
+              }
+              onChange={(event) => {
+                const checked = event.target.checked;
+                setSelected((ids) =>
+                  checked
+                    ? [...ids, pathway.id]
+                    : ids.filter((id) => id !== pathway.id),
+                );
+              }}
+            />
             <p className="muted">
               {[
                 grouping !== 'country' && countryName(pathway.country_code),
@@ -211,26 +264,72 @@ export default function Pathways() {
           />
         </Field>
       </div>
-      {active === 'Pending' && filtered.some((pathway) => !pathway.published) && (
-        <JsonForm
-          action="/api/admin/pathways/publish"
-          transform={() => ({
-            ids: filtered
-              .filter((pathway) => !pathway.published)
-              .slice(0, 500)
-              .map((pathway) => pathway.id),
-          })}
+      {(filtered.length > 0 || savingSelection) && (
+        <JsonForm<BulkResult>
+          action={'/api/admin/pathways/' + bulkAction}
+          transform={() => {
+            submittedCount.current = selectedIds.size;
+            setBulkMessage('');
+            return { ids: [...selectedIds] };
+          }}
+          onPending={setSavingSelection}
+          onSuccess={(result) => {
+            const count = result.published ?? result.archived ?? result.restored ?? 0;
+            const action =
+              result.published !== undefined
+                ? 'published'
+                : result.archived !== undefined
+                  ? 'archived'
+                  : 'restored as drafts';
+            const skipped = submittedCount.current - count;
+            setBulkMessage(
+              `${count} ${count === 1 ? 'pathway' : 'pathways'} ${action}.` +
+                (skipped > 0 ? ` ${skipped} unchanged.` : ''),
+            );
+            setSelected([]);
+          }}
         >
-          <Button type="submit">
-            Publish pending pathways (
-            {Math.min(500, filtered.filter((pathway) => !pathway.published).length)})
-          </Button>
-          <p className="muted">
-            Publishes the pending drafts matching your filters with their available
-            information.
-          </p>
+          <div className="row between">
+            <div className="row">
+              <Checkbox
+                label={
+                  filtered.length > pathwayBulkLimit
+                    ? `Select first ${pathwayBulkLimit} matches`
+                    : 'Select all matching pathways'
+                }
+                checked={allMatchingSelected}
+                onChange={(event) =>
+                  setSelected(event.target.checked ? matchingIds : [])
+                }
+              />
+              <span className="muted">{selectedIds.size} selected</span>
+            </div>
+            <div className="row">
+              {active === 'Pending' && (
+                <Field label="Bulk action">
+                  <Select
+                    name="bulk-action"
+                    options={[
+                      ['publish', 'Publish'],
+                      ['archive', 'Archive'],
+                    ]}
+                    value={pendingAction}
+                    onChange={setPendingAction}
+                  />
+                </Field>
+              )}
+              <Button type="submit" disabled={!selectedIds.size}>
+                {bulkAction === 'publish'
+                  ? 'Publish selected'
+                  : bulkAction === 'archive'
+                    ? 'Archive selected'
+                    : 'Restore selected as drafts'}
+              </Button>
+            </div>
+          </div>
         </JsonForm>
       )}
+      {bulkMessage && <p role="status">{bulkMessage}</p>}
       <LoadingRegion
         label="Updating pathways"
         sources={[{ path: '/api/admin/pathways' }]}

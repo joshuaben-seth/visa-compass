@@ -19,6 +19,7 @@ export async function advancePublicationQueue(env: Env) {
         eq(pathways.imported, 1),
         eq(pathways.archived, 0),
         eq(pathways.published, 0),
+        eq(pathways.editorOverride, 0),
       ),
     )
     .run();

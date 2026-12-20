@@ -102,7 +102,7 @@ export const listAdminPathways = endpoint(
               reason =
                 sourceIssue ??
                 'The pathway is marked for publication, but the latest provider run has no source. Review the provider run and pathway mapping.';
-            if (p.published && !countryEnabled)
+            if (!countryEnabled)
               reason =
                 'This destination is hidden. Enable it in Countries to show eligible pathways.';
             return {

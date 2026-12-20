@@ -26,6 +26,11 @@ export function describe(
     case 'countries':
       return ['Update enabled countries', null];
     case 'pathways':
+      if (method === 'POST' && !operation) {
+        if (id === 'publish') return ['Bulk publish pathways', null];
+        if (id === 'archive') return ['Bulk archive pathways', null];
+        if (id === 'restore') return ['Bulk restore pathways', null];
+      }
       return [
         {
           'human-review': 'Mark pathway reviewed',

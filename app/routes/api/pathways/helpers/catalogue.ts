@@ -1,9 +1,9 @@
 import { purposes } from '@shared/visa-providers.ts';
 import { storePathwayImage } from '@/routes/api/pathways/helpers/images.ts';
 import { pathwayPayload } from '@/routes/api/pathways/helpers/payloads.ts';
+import { selectedPathways } from './selected-pathways.ts';
 import { HttpError, text } from '@/routes/api/shared/http.ts';
 import { payload } from '@/routes/api/shared/index.ts';
-import { atomicBatch } from '@db/batch.ts';
 import { database } from '@db/client.ts';
 import * as schema from '@db/schema.ts';
 import countryCatalog from '@shared/countries.json';
@@ -14,7 +14,6 @@ import { factGroups } from '@shared/pathway-facts.ts';
 import type { ChecklistItem } from '@shared/types.ts';
 import { type Env } from '@workers/env.ts';
 import { and, eq, sql } from 'drizzle-orm';
-import type { BatchItem } from 'drizzle-orm/batch';
 
 export function listedPassports(value: unknown) {
   const codes = passportCountries(value);
@@ -257,61 +256,43 @@ export async function readPathwaySubmission(
   return { id, old, images, values, input, generated, base };
 }
 
-export async function changePathwayArchive(env: Env, id: string, archived: number) {
-  const record = await database(env.DB)
-    .select({
-      published: schema.pathways.published,
-      archived: schema.pathways.archived,
-      revision: schema.pathways.revision,
-    })
-    .from(schema.pathways)
-    .where(eq(schema.pathways.id, id))
-    .get();
-  if (!record || record.archived === archived)
-    throw new HttpError(409, 'The archive status already changed.');
-  const messages: BatchItem<'sqlite'>[] = [];
-  if (record.published)
-    messages.push(
-      database(env.DB)
-        .insert(schema.pathwayUpdates)
-        .select(
-          database(env.DB)
-            .select({
-              id: sql<string>`${crypto.randomUUID()}`.as('id'),
-              pathwayId: sql<string>`${schema.pathways.id}`.as('pathwayId'),
-              revision: sql<number>`${schema.pathways.revision}+1`.as('revision'),
-              note: sql<string>`${'This pathway was removed from the directory. Check the official source before using your saved checklist.'}`.as(
-                'note',
-              ),
-              createdAt:
-                sql<string>`${schema.pathwayUpdates.createdAt.default ?? null}`.as(
-                  'createdAt',
-                ),
-            })
-            .from(schema.pathways)
-            .where(
-              and(
-                eq(schema.pathways.id, id),
-                eq(schema.pathways.revision, record.revision),
-              ),
-            ),
-        ),
-    );
-  messages.push(
-    database(env.DB)
-      .update(schema.pathways)
+export async function changePathwayArchive(env: Env, id: string, archived: 0 | 1) {
+  const changed = await changePathwaysArchive(env, [id], archived);
+  if (!changed) throw new HttpError(409, 'The archive status already changed.');
+}
+
+export async function changePathwaysArchive(env: Env, ids: string[], archived: 0 | 1) {
+  const db = database(env.DB);
+  const { pathways, pathwayUpdates } = schema;
+  const eligible = and(selectedPathways(db, ids), eq(pathways.archived, 1 - archived));
+  const results = await db.batch([
+    db.insert(pathwayUpdates).select(
+      db
+        .select({
+          id: sql<string>`lower(hex(randomblob(16)))`.as('id'),
+          pathwayId: sql<string>`${pathways.id}`.as('pathwayId'),
+          revision: sql<number>`${pathways.revision}+1`.as('revision'),
+          note: sql<string>`${'This pathway was removed from the directory. Check the official source before using your saved checklist.'}`.as(
+            'note',
+          ),
+          createdAt: sql<string>`${pathwayUpdates.createdAt.default ?? null}`.as(
+            'createdAt',
+          ),
+        })
+        .from(pathways)
+        .where(and(eligible, eq(pathways.published, 1))),
+    ),
+    db
+      .update(pathways)
       .set({
-        archived: archived,
+        archived,
         publicationReview: null,
-        editorOverride: schema.pathways.imported,
+        editorOverride: pathways.imported,
         published: 0,
-        revision: sql`${schema.pathways.revision}+1`,
+        revision: sql`${pathways.revision}+1`,
       })
-      .where(
-        and(eq(schema.pathways.id, id), eq(schema.pathways.revision, record.revision)),
-      ),
-  );
-  const result = await atomicBatch(database(env.DB), messages);
-  if (!result.at(-1).meta.changes)
-    throw new HttpError(409, 'The pathway changed. Reload it and try again.');
+      .where(eligible)
+      .returning({ id: pathways.id }),
+  ]);
+  return results[1].length;
 }
